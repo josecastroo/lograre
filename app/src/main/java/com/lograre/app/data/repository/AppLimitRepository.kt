@@ -3,6 +3,7 @@ package com.lograre.app.data.repository
 import com.lograre.app.data.local.dao.TrackedAppDao
 import com.lograre.app.data.local.entity.TrackedAppEntity
 import com.lograre.app.data.local.entity.toDomain
+import com.lograre.app.domain.model.AppLimitMode
 import com.lograre.app.domain.model.TrackedApp
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -26,7 +27,8 @@ class AppLimitRepository(
         packageName: String,
         dailyLimitMinutes: Int,
         currentDayId: Long,
-        nowMillis: Long
+        nowMillis: Long,
+        mode: AppLimitMode = AppLimitMode.PIN
     ) {
         require(packageName.isNotBlank()) { "packageName must not be blank" }
         require(dailyLimitMinutes >= 0) { "dailyLimitMinutes must be >= 0" }
@@ -42,12 +44,14 @@ class AppLimitRepository(
                     ignoredToday = false,
                     warningSentToday = false,
                     lastUpdatedDayId = currentDayId,
-                    addedAtMillis = nowMillis
+                    addedAtMillis = nowMillis,
+                    mode = mode.storageValue
                 )
             )
         } else {
-            trackedAppDao.updateDailyLimit(
+            trackedAppDao.updateModeAndLimit(
                 packageName = packageName,
+                mode = mode.storageValue,
                 dailyLimitMinutes = dailyLimitMinutes
             )
         }

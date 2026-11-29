@@ -8,7 +8,8 @@ data class TrackedApp(
     val ignoredToday: Boolean = false,
     val warningSentToday: Boolean = false,
     val lastUpdatedDayId: Long = 0L,
-    val addedAtMillis: Long = 0L
+    val addedAtMillis: Long = 0L,
+    val mode: AppLimitMode = AppLimitMode.PIN
 ) {
     init {
         require(packageName.isNotBlank()) { "packageName must not be blank" }

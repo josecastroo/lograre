@@ -36,6 +36,13 @@ interface TrackedAppDao {
 
     @Query(
         "UPDATE tracked_apps " +
+            "SET mode = :mode, dailyLimitMinutes = :dailyLimitMinutes " +
+            "WHERE packageName = :packageName"
+    )
+    suspend fun updateModeAndLimit(packageName: String, mode: String, dailyLimitMinutes: Int)
+
+    @Query(
+        "UPDATE tracked_apps " +
             "SET usedMillisToday = usedMillisToday + :deltaMillis, " +
             "lastUpdatedDayId = :dayId " +
             "WHERE packageName = :packageName"

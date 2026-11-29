@@ -1,7 +1,9 @@
 package com.lograre.app.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.lograre.app.domain.model.AppLimitMode
 import com.lograre.app.domain.model.TrackedApp
 
 @Entity(tableName = "tracked_apps")
@@ -14,7 +16,9 @@ data class TrackedAppEntity(
     val ignoredToday: Boolean = false,
     val warningSentToday: Boolean = false,
     val lastUpdatedDayId: Long = 0L,
-    val addedAtMillis: Long = 0L
+    val addedAtMillis: Long = 0L,
+    @ColumnInfo(defaultValue = "'PIN'")
+    val mode: String = AppLimitMode.PIN.storageValue
 )
 
 fun TrackedAppEntity.toDomain(): TrackedApp = TrackedApp(
@@ -25,7 +29,8 @@ fun TrackedAppEntity.toDomain(): TrackedApp = TrackedApp(
     ignoredToday = ignoredToday,
     warningSentToday = warningSentToday,
     lastUpdatedDayId = lastUpdatedDayId,
-    addedAtMillis = addedAtMillis
+    addedAtMillis = addedAtMillis,
+    mode = AppLimitMode.fromStorageValue(mode)
 )
 
 fun TrackedApp.toEntity(): TrackedAppEntity = TrackedAppEntity(
@@ -36,5 +41,6 @@ fun TrackedApp.toEntity(): TrackedAppEntity = TrackedAppEntity(
     ignoredToday = ignoredToday,
     warningSentToday = warningSentToday,
     lastUpdatedDayId = lastUpdatedDayId,
-    addedAtMillis = addedAtMillis
+    addedAtMillis = addedAtMillis,
+    mode = mode.storageValue
 )

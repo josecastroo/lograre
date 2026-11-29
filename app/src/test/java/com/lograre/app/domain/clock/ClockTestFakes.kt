@@ -80,6 +80,13 @@ internal class InMemoryTrackedAppDao : TrackedAppDao {
         items.value = items.value + (packageName to current.copy(dailyLimitMinutes = dailyLimitMinutes))
     }
 
+    override suspend fun updateModeAndLimit(packageName: String, mode: String, dailyLimitMinutes: Int) {
+        val current = items.value[packageName] ?: return
+        items.value = items.value + (
+            packageName to current.copy(mode = mode, dailyLimitMinutes = dailyLimitMinutes)
+        )
+    }
+
     override suspend fun addUsageMillis(packageName: String, deltaMillis: Long, dayId: Long) {
         val current = items.value[packageName] ?: return
         items.value = items.value + (
