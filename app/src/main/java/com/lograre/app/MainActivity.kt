@@ -7,7 +7,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -23,7 +22,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -107,18 +105,6 @@ class MainActivity : ComponentActivity() {
                 val animationsEnabled = rememberAnimationsEnabled()
 
                 var pinErrorTrigger by remember { mutableIntStateOf(0) }
-
-                val isPinScreenVisible = uiState.pendingProtectedAction != null ||
-                    uiState.destination == MainDestination.INITIAL_PIN_SETUP ||
-                    uiState.destination == MainDestination.CHANGE_PIN
-
-                LaunchedEffect(isPinScreenVisible) {
-                    if (isPinScreenVisible) {
-                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    } else {
-                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    }
-                }
 
                 BackHandler(
                     enabled = uiState.pendingProtectedAction != null ||
