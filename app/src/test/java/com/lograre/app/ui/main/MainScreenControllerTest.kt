@@ -13,6 +13,7 @@ import com.lograre.app.domain.clock.FakeNtpTimeProvider
 import com.lograre.app.domain.clock.InMemoryTrackedAppDao
 import com.lograre.app.domain.clock.InMemoryTrustedClockDao
 import com.lograre.app.domain.clock.TrustedClock
+import com.lograre.app.domain.model.AppLimitMode
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -87,55 +88,93 @@ class MainScreenControllerTest {
     }
 
     @Test
-    fun `first run starts at INITIAL_PIN_SETUP and completes two-step variable PIN setup`() {
+    fun `first run starts at HOME without PIN and hides change PIN action until PIN exists`() {
         val h = Harness(initialPin = null)
-        assertEquals(MainDestination.INITIAL_PIN_SETUP, h.controller.uiState.value.destination)
-        assertEquals(PinSetupStep.ENTER_NEW_PIN, h.controller.uiState.value.pinSetupStep)
-
-        // Variable 6-digit PIN
-        h.typePin("847291")
-        assertTrue(h.controller.submitInitialPinStep())
-        assertEquals(PinSetupStep.CONFIRM_NEW_PIN, h.controller.uiState.value.pinSetupStep)
-        assertEquals("", h.controller.uiState.value.pinInput)
-
-        h.typePin("847291")
-        assertTrue(h.controller.submitInitialPinStep())
         assertEquals(MainDestination.HOME, h.controller.uiState.value.destination)
-        assertTrue(h.pinRepo.verifyPin("847291"))
+        assertFalse(h.controller.uiState.value.isPinConfigured)
+        assertEquals(listOf(AppLimitMode.PIN), h.controller.uiState.value.availableModes)
+
+        h.controller.openChangePin()
+        assertEquals(MainDestination.HOME, h.controller.uiState.value.destination)
     }
 
     @Test
-    fun `initial PIN setup rejects short PIN and mismatched confirmation`() {
+    fun `adding first PIN app triggers deferred PIN setup and saves app upon completion`() = runTest {
         val h = Harness(initialPin = null)
+        val instagram = InstalledAppInfo("com.instagram.android", "Instagram")
 
+        h.controller.openAppPicker()
+        h.controller.openModeSelectorForNewApp(instagram)
+        assertEquals(MainDestination.MODE_SELECTOR, h.controller.uiState.value.destination)
+        assertNull(h.controller.uiState.value.modeSelector?.selectedMode)
+        assertFalse(h.controller.confirmSelectedMode())
+
+        h.controller.selectModeOption(AppLimitMode.PIN)
+        assertTrue(h.controller.confirmSelectedMode())
+
+        val editor = h.controller.uiState.value.limitEditor!!
+        assertNull(editor.resolvedMinutes)
+        assertFalse(editor.canConfirm)
+
+        h.controller.selectLimitPreset(30)
+        assertEquals(30, h.controller.uiState.value.limitEditor!!.resolvedMinutes)
+        assertTrue(h.controller.confirmLimitEditor())
+
+        // Redirected to deferred PIN setup
+        assertEquals(MainDestination.INITIAL_PIN_SETUP, h.controller.uiState.value.destination)
+        assertNull(h.appRepo.getApp(instagram.packageName))
+
+        // Reject short PIN
         h.typePin("123")
         assertFalse(h.controller.submitInitialPinStep())
         assertNotNull(h.controller.uiState.value.pinError)
-        assertEquals(PinSetupStep.ENTER_NEW_PIN, h.controller.uiState.value.pinSetupStep)
 
+        // Complete valid 6-digit PIN setup
         h.controller.onPinClearPressed()
-        h.typePin("1234")
+        h.typePin("847291")
         assertTrue(h.controller.submitInitialPinStep())
+        assertEquals(PinSetupStep.CONFIRM_NEW_PIN, h.controller.uiState.value.pinSetupStep)
 
-        h.typePin("1235")
+        // Reject mismatch
+        h.typePin("847290")
         assertFalse(h.controller.submitInitialPinStep())
-        assertNotNull(h.controller.uiState.value.pinError)
         assertFalse(h.pinRepo.isPinConfigured())
+
+        // Confirm matching PIN -> saves both PIN and pending app
+        h.typePin("847291")
+        assertTrue(h.controller.submitInitialPinStep())
+        assertEquals(MainDestination.HOME, h.controller.uiState.value.destination)
+        assertTrue(h.controller.uiState.value.isPinConfigured)
+        assertTrue(h.pinRepo.verifyPin("847291"))
+
+        val saved = h.appRepo.getApp(instagram.packageName)!!
+        assertEquals(30, saved.dailyLimitMinutes)
+        assertEquals(AppLimitMode.PIN, saved.mode)
     }
 
     @Test
-    fun `adding new app saves directly without PIN and allows 0 minute limit`() = runTest {
+    fun `limit editor rejects empty custom input and allows explicit zero`() = runTest {
         val h = Harness(initialPin = "2468")
-        assertEquals(MainDestination.HOME, h.controller.uiState.value.destination)
+        val instagram = InstalledAppInfo("com.instagram.android", "Instagram")
 
         h.controller.openAppPicker()
-        assertEquals(MainDestination.APP_PICKER, h.controller.uiState.value.destination)
-        assertEquals(3, h.controller.uiState.value.availableAppsForPicker.size)
+        h.controller.openModeSelectorForNewApp(instagram)
+        h.controller.selectModeOption(AppLimitMode.PIN)
+        assertTrue(h.controller.confirmSelectedMode())
 
-        val instagram = InstalledAppInfo("com.instagram.android", "Instagram")
-        h.controller.openAddAppLimitDialog(instagram)
-        assertEquals("", h.controller.uiState.value.limitEditor!!.minutesInput)
+        // No preset selected initially -> cannot confirm
+        assertFalse(h.controller.uiState.value.limitEditor!!.canConfirm)
+        assertFalse(h.controller.confirmLimitEditor())
+
+        // Custom selected with empty input -> still cannot confirm (empty is NOT 0)
+        h.controller.selectCustomLimitOption()
+        assertFalse(h.controller.uiState.value.limitEditor!!.canConfirm)
+        assertFalse(h.controller.confirmLimitEditor())
+
+        // Explicit "0" is valid and blocks immediately
         h.controller.onLimitMinutesInputChanged("0")
+        assertTrue(h.controller.uiState.value.limitEditor!!.canConfirm)
+        assertEquals(0, h.controller.uiState.value.limitEditor!!.resolvedMinutes)
         assertTrue(h.controller.confirmLimitEditor())
 
         assertNull(h.controller.uiState.value.pendingProtectedAction)
@@ -146,27 +185,40 @@ class MainScreenControllerTest {
     }
 
     @Test
-    fun `editing limit and removing app both require valid PIN`() = runTest {
+    fun `decreasing PIN app limit is free while increasing limit and removing app require PIN`() = runTest {
         val h = Harness(initialPin = "5555")
         val dayId = h.trustedClock.now().dayId
         val youtube = "com.google.android.youtube"
-        h.appRepo.addOrUpdateApp(youtube, dailyLimitMinutes = 20, currentDayId = dayId, nowMillis = h.startUtc)
+        h.appRepo.addOrUpdateApp(youtube, dailyLimitMinutes = 30, currentDayId = dayId, nowMillis = h.startUtc)
         h.appRepo.addUsageMillis(youtube, 5 * 60_000L, dayId)
 
-        val currentApp = h.appRepo.getApp(youtube)!!
-        h.controller.openEditAppLimitDialog(currentApp)
-        h.controller.onLimitMinutesInputChanged("45")
+        // Decreasing limit (30 -> 15) saves directly WITHOUT PIN
+        val initialApp = h.appRepo.getApp(youtube)!!
+        h.controller.openEditAppLimitDialog(initialApp)
+        h.controller.selectLimitPreset(15)
+        assertFalse(h.controller.uiState.value.limitEditor!!.requiresPinOnConfirm)
         assertTrue(h.controller.confirmLimitEditor())
-        assertTrue(h.controller.uiState.value.pendingProtectedAction is PendingProtectedAction.EditAppLimit)
+        assertNull(h.controller.uiState.value.pendingProtectedAction)
+
+        val tightened = h.appRepo.getApp(youtube)!!
+        assertEquals(15, tightened.dailyLimitMinutes)
+        assertEquals(5 * 60_000L, tightened.usedMillisToday)
+
+        // Increasing limit (15 -> 45) REQUIRES PIN
+        h.controller.openEditAppLimitDialog(tightened)
+        h.controller.selectLimitPreset(45)
+        assertTrue(h.controller.uiState.value.limitEditor!!.requiresPinOnConfirm)
+        assertTrue(h.controller.confirmLimitEditor())
+        assertTrue(h.controller.uiState.value.pendingProtectedAction is PendingProtectedAction.UpdateApp)
 
         h.typePin("5555")
         assertTrue(h.controller.submitProtectedActionPin())
-        val edited = h.appRepo.getApp(youtube)!!
-        assertEquals(45, edited.dailyLimitMinutes)
-        assertEquals(5 * 60_000L, edited.usedMillisToday)
+        val loosened = h.appRepo.getApp(youtube)!!
+        assertEquals(45, loosened.dailyLimitMinutes)
+        assertEquals(5 * 60_000L, loosened.usedMillisToday)
 
-        // Request removal
-        h.controller.requestRemoveApp(edited)
+        // Removing PIN app REQUIRES PIN
+        assertFalse(h.controller.requestRemoveApp(loosened))
         h.typePin("1111")
         assertFalse(h.controller.submitProtectedActionPin())
         assertNotNull(h.appRepo.getApp(youtube))
@@ -179,21 +231,20 @@ class MainScreenControllerTest {
     @Test
     fun `change PIN flow verifies current PIN and updates to new PIN`() {
         val h = Harness(initialPin = "1234")
+        assertTrue(h.controller.uiState.value.isPinConfigured)
+
         h.controller.openChangePin()
         assertEquals(MainDestination.CHANGE_PIN, h.controller.uiState.value.destination)
         assertEquals(ChangePinStep.VERIFY_CURRENT_PIN, h.controller.uiState.value.changePinStep)
 
-        // Wrong current PIN rejected
         h.typePin("9999")
         assertFalse(h.controller.submitChangePinStep())
         assertEquals(ChangePinStep.VERIFY_CURRENT_PIN, h.controller.uiState.value.changePinStep)
 
-        // Correct current PIN advances to new PIN
         h.typePin("1234")
         assertTrue(h.controller.submitChangePinStep())
         assertEquals(ChangePinStep.ENTER_NEW_PIN, h.controller.uiState.value.changePinStep)
 
-        // Enter & confirm new 8-digit PIN
         h.typePin("87654321")
         assertTrue(h.controller.submitChangePinStep())
         assertEquals(ChangePinStep.CONFIRM_NEW_PIN, h.controller.uiState.value.changePinStep)
