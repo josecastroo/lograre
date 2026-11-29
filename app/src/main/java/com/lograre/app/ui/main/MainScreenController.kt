@@ -9,7 +9,9 @@ import com.lograre.app.data.security.PinValidationResult
 import com.lograre.app.data.security.PinValidator
 import com.lograre.app.domain.clock.DailyResetCoordinator
 import com.lograre.app.domain.clock.DailyResetResult
+import com.lograre.app.domain.model.AppLimitMode
 import com.lograre.app.domain.model.TrackedApp
+import com.lograre.app.domain.policy.AuthorizationPolicy
 import com.lograre.app.service.AppPermissionsStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +22,7 @@ enum class MainDestination {
     INITIAL_PIN_SETUP,
     HOME,
     APP_PICKER,
+    MODE_SELECTOR,
     PERMISSIONS_GUIDE,
     CHANGE_PIN
 }
@@ -35,28 +38,24 @@ enum class ChangePinStep {
     CONFIRM_NEW_PIN
 }
 
+data class PendingAppSave(
+    val packageName: String,
+    val appLabel: String,
+    val mode: AppLimitMode,
+    val dailyLimitMinutes: Int,
+    val isNewApp: Boolean
+)
+
 sealed interface PendingProtectedAction {
     val title: String
     val description: String
 
-    data class AddApp(
-        val packageName: String,
-        val appLabel: String,
-        val dailyLimitMinutes: Int
+    data class UpdateApp(
+        val save: PendingAppSave
     ) : PendingProtectedAction {
-        override val title: String = "Confirmar nueva app"
+        override val title: String = "Confirmar cambio"
         override val description: String =
-            "Introduce el PIN para añadir $appLabel con límite de ${DurationFormatter.formatMinutes(dailyLimitMinutes)}."
-    }
-
-    data class EditAppLimit(
-        val packageName: String,
-        val appLabel: String,
-        val newLimitMinutes: Int
-    ) : PendingProtectedAction {
-        override val title: String = "Confirmar cambio de límite"
-        override val description: String =
-            "Introduce el PIN para cambiar el límite de $appLabel a ${DurationFormatter.formatMinutes(newLimitMinutes)}."
+            "Introduce el PIN para actualizar ${save.appLabel}."
     }
 
     data class RemoveApp(
@@ -69,16 +68,51 @@ sealed interface PendingProtectedAction {
     }
 }
 
-data class LimitEditorDialogState(
+data class ModeSelectorState(
     val packageName: String,
     val appLabel: String,
     val isNewApp: Boolean,
-    val minutesInput: String,
-    val error: String? = null
+    val currentApp: TrackedApp? = null,
+    val selectedMode: AppLimitMode? = null
 )
+
+data class LimitEditorDialogState(
+    val packageName: String,
+    val appLabel: String,
+    val mode: AppLimitMode,
+    val isNewApp: Boolean,
+    val currentApp: TrackedApp? = null,
+    val selectedPresetMinutes: Int? = null,
+    val isCustomSelected: Boolean = false,
+    val minutesInput: String = "",
+    val error: String? = null
+) {
+    val resolvedMinutes: Int?
+        get() = when {
+            selectedPresetMinutes != null -> selectedPresetMinutes
+            isCustomSelected -> minutesInput.toIntOrNull()?.takeIf { it >= 0 }
+            else -> null
+        }
+
+    val canConfirm: Boolean
+        get() = resolvedMinutes != null
+
+    val requiresPinOnConfirm: Boolean
+        get() {
+            val minutes = resolvedMinutes ?: return false
+            val existing = currentApp ?: return false
+            return AuthorizationPolicy.requiresPinToSaveChanges(
+                currentApp = existing,
+                newMode = mode,
+                newLimitMinutes = minutes
+            )
+        }
+}
 
 data class MainUiState(
     val destination: MainDestination,
+    val isPinConfigured: Boolean = false,
+    val availableModes: List<AppLimitMode> = DEFAULT_ENABLED_MODES,
     val trackedApps: List<TrackedApp> = emptyList(),
     val installedApps: List<InstalledAppInfo> = emptyList(),
     val appLabelsByPackage: Map<String, String> = emptyMap(),
@@ -91,8 +125,10 @@ data class MainUiState(
     val changePinNewEntry: String = "",
     val pinInput: String = "",
     val pinError: String? = null,
+    val modeSelector: ModeSelectorState? = null,
     val limitEditor: LimitEditorDialogState? = null,
     val pendingProtectedAction: PendingProtectedAction? = null,
+    val pendingPostPinSetupSave: PendingAppSave? = null,
     val permissionsStatus: AppPermissionsStatus = AppPermissionsStatus(),
     val statusMessage: String? = null,
     val isProcessing: Boolean = false
@@ -108,26 +144,26 @@ data class MainUiState(
                         app.packageName.contains(query, ignoreCase = true))
             }
         }
+
+    companion object {
+        // Step 1 exposes only PIN mode; Steps 2 and 3 enable pause modes here.
+        val DEFAULT_ENABLED_MODES: List<AppLimitMode> = listOf(AppLimitMode.PIN)
+    }
 }
 
-/**
- * Pure Kotlin state machine for all main flows in lograre:
- * initial PIN setup, tracked apps management, PIN-gated edits, PIN change, and permissions guide.
- */
 class MainScreenController(
     private val pinRepository: PinRepository,
     private val appLimitRepository: AppLimitRepository,
     private val dailyResetCoordinator: DailyResetCoordinator,
     private val installedAppsProvider: InstalledAppsProvider,
-    private val labelResolver: (String) -> String = { it }
+    private val labelResolver: (String) -> String = { it },
+    private val enabledModes: List<AppLimitMode> = MainUiState.DEFAULT_ENABLED_MODES
 ) {
     private val _uiState = MutableStateFlow(
         MainUiState(
-            destination = if (pinRepository.isPinConfigured()) {
-                MainDestination.HOME
-            } else {
-                MainDestination.INITIAL_PIN_SETUP
-            }
+            destination = MainDestination.HOME,
+            isPinConfigured = pinRepository.isPinConfigured(),
+            availableModes = enabledModes
         )
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -155,13 +191,13 @@ class MainScreenController(
         _uiState.update { it.copy(statusMessage = null) }
     }
 
-    // --- Navigation ---
-
     suspend fun openAppPicker() {
         _uiState.update {
             it.copy(
                 destination = MainDestination.APP_PICKER,
                 appSearchQuery = "",
+                modeSelector = null,
+                limitEditor = null,
                 isLoadingInstalledApps = true
             )
         }
@@ -186,6 +222,7 @@ class MainScreenController(
     }
 
     fun openChangePin() {
+        if (!pinRepository.isPinConfigured()) return
         _uiState.update {
             it.copy(
                 destination = MainDestination.CHANGE_PIN,
@@ -199,25 +236,41 @@ class MainScreenController(
     }
 
     fun navigateHome() {
-        if (!pinRepository.isPinConfigured()) return
         _uiState.update {
             it.copy(
                 destination = MainDestination.HOME,
                 pinInput = "",
                 pinError = null,
+                pinSetupStep = PinSetupStep.ENTER_NEW_PIN,
+                pinSetupFirstEntry = "",
+                modeSelector = null,
                 limitEditor = null,
                 pendingProtectedAction = null,
+                pendingPostPinSetupSave = null,
                 changePinCurrentVerified = "",
                 changePinNewEntry = ""
             )
         }
     }
 
+    fun navigateBackFromModeSelector() {
+        val current = _uiState.value.modeSelector
+        if (current != null && current.isNewApp) {
+            _uiState.update {
+                it.copy(
+                    destination = MainDestination.APP_PICKER,
+                    modeSelector = null,
+                    limitEditor = null
+                )
+            }
+        } else {
+            navigateHome()
+        }
+    }
+
     fun onAppSearchQueryChanged(query: String) {
         _uiState.update { it.copy(appSearchQuery = query) }
     }
-
-    // --- Shared PIN Keypad Inputs ---
 
     fun onPinDigitPressed(digit: Char) {
         if (digit !in '0'..'9') return
@@ -241,8 +294,6 @@ class MainScreenController(
         }
     }
 
-    // --- Initial PIN Setup ---
-
     fun restartPinSetup() {
         _uiState.update {
             it.copy(
@@ -254,7 +305,7 @@ class MainScreenController(
         }
     }
 
-    fun submitInitialPinStep(): Boolean {
+    suspend fun submitInitialPinStep(): Boolean {
         val state = _uiState.value
         if (state.destination != MainDestination.INITIAL_PIN_SETUP || state.isProcessing) return false
 
@@ -288,16 +339,24 @@ class MainScreenController(
             PinSetupStep.CONFIRM_NEW_PIN -> {
                 when (val result = pinRepository.setupPin(state.pinSetupFirstEntry, state.pinInput)) {
                     PinOperationResult.Success -> {
-                        _uiState.update {
-                            it.copy(
-                                destination = MainDestination.HOME,
-                                pinSetupFirstEntry = "",
-                                pinInput = "",
-                                pinError = null,
-                                statusMessage = "PIN configurado correctamente"
-                            )
+                        val pendingSave = state.pendingPostPinSetupSave
+                        if (pendingSave != null) {
+                            persistAppSave(pendingSave, markPinConfigured = true)
+                        } else {
+                            _uiState.update {
+                                it.copy(
+                                    destination = MainDestination.HOME,
+                                    isPinConfigured = true,
+                                    pinSetupStep = PinSetupStep.ENTER_NEW_PIN,
+                                    pinSetupFirstEntry = "",
+                                    pinInput = "",
+                                    pinError = null,
+                                    pendingPostPinSetupSave = null,
+                                    statusMessage = "PIN configurado correctamente"
+                                )
+                            }
+                            true
                         }
-                        true
                     }
                     PinOperationResult.ConfirmationMismatch -> {
                         _uiState.update {
@@ -309,15 +368,21 @@ class MainScreenController(
                         false
                     }
                     PinOperationResult.PinAlreadyConfigured -> {
-                        _uiState.update {
-                            it.copy(
-                                destination = MainDestination.HOME,
-                                pinSetupFirstEntry = "",
-                                pinInput = "",
-                                pinError = null
-                            )
+                        val pendingSave = state.pendingPostPinSetupSave
+                        if (pendingSave != null) {
+                            persistAppSave(pendingSave, markPinConfigured = true)
+                        } else {
+                            _uiState.update {
+                                it.copy(
+                                    destination = MainDestination.HOME,
+                                    isPinConfigured = true,
+                                    pinSetupFirstEntry = "",
+                                    pinInput = "",
+                                    pinError = null
+                                )
+                            }
+                            true
                         }
-                        true
                     }
                     is PinOperationResult.ValidationError -> {
                         _uiState.update {
@@ -335,8 +400,6 @@ class MainScreenController(
             }
         }
     }
-
-    // --- Change PIN ---
 
     fun submitChangePinStep(): Boolean {
         val state = _uiState.value
@@ -440,30 +503,125 @@ class MainScreenController(
         }
     }
 
-    // --- Add / Edit / Remove Apps (PIN-gated) ---
-
-    fun openAddAppLimitDialog(app: InstalledAppInfo) {
+    fun openModeSelectorForNewApp(app: InstalledAppInfo) {
         _uiState.update {
             it.copy(
-                limitEditor = LimitEditorDialogState(
+                destination = MainDestination.MODE_SELECTOR,
+                modeSelector = ModeSelectorState(
                     packageName = app.packageName,
                     appLabel = app.label,
                     isNewApp = true,
-                    minutesInput = DEFAULT_NEW_LIMIT_MINUTES
-                )
+                    currentApp = null,
+                    selectedMode = null
+                ),
+                limitEditor = null
             )
         }
     }
 
+    fun openModeSelectorForExistingApp(app: TrackedApp) {
+        val label = _uiState.value.appLabelsByPackage[app.packageName] ?: labelResolver(app.packageName)
+        _uiState.update {
+            it.copy(
+                destination = MainDestination.MODE_SELECTOR,
+                modeSelector = ModeSelectorState(
+                    packageName = app.packageName,
+                    appLabel = label,
+                    isNewApp = false,
+                    currentApp = app,
+                    selectedMode = null
+                ),
+                limitEditor = null
+            )
+        }
+    }
+
+    fun selectModeOption(mode: AppLimitMode) {
+        _uiState.update { state ->
+            val selector = state.modeSelector ?: return@update state
+            state.copy(modeSelector = selector.copy(selectedMode = mode))
+        }
+    }
+
+    suspend fun confirmSelectedMode(): Boolean {
+        val selector = _uiState.value.modeSelector ?: return false
+        val chosenMode = selector.selectedMode ?: return false
+
+        if (chosenMode.hasDailyLimit) {
+            val existing = selector.currentApp
+            if (!selector.isNewApp && existing != null && existing.mode.hasDailyLimit) {
+                val save = PendingAppSave(
+                    packageName = existing.packageName,
+                    appLabel = selector.appLabel,
+                    mode = chosenMode,
+                    dailyLimitMinutes = existing.dailyLimitMinutes,
+                    isNewApp = false
+                )
+                return dispatchAppSave(save, existing)
+            }
+
+            _uiState.update {
+                it.copy(
+                    limitEditor = LimitEditorDialogState(
+                        packageName = selector.packageName,
+                        appLabel = selector.appLabel,
+                        mode = chosenMode,
+                        isNewApp = selector.isNewApp,
+                        currentApp = existing
+                    )
+                )
+            }
+            return true
+        }
+
+        val save = PendingAppSave(
+            packageName = selector.packageName,
+            appLabel = selector.appLabel,
+            mode = chosenMode,
+            dailyLimitMinutes = 0,
+            isNewApp = selector.isNewApp
+        )
+        return dispatchAppSave(save, selector.currentApp)
+    }
+
     fun openEditAppLimitDialog(app: TrackedApp) {
+        if (!app.mode.hasDailyLimit) return
         val label = _uiState.value.appLabelsByPackage[app.packageName] ?: labelResolver(app.packageName)
         _uiState.update {
             it.copy(
                 limitEditor = LimitEditorDialogState(
                     packageName = app.packageName,
                     appLabel = label,
+                    mode = app.mode,
                     isNewApp = false,
-                    minutesInput = app.dailyLimitMinutes.toString()
+                    currentApp = app
+                )
+            )
+        }
+    }
+
+    fun selectLimitPreset(minutes: Int) {
+        _uiState.update { state ->
+            val editor = state.limitEditor ?: return@update state
+            state.copy(
+                limitEditor = editor.copy(
+                    selectedPresetMinutes = minutes,
+                    isCustomSelected = false,
+                    minutesInput = "",
+                    error = null
+                )
+            )
+        }
+    }
+
+    fun selectCustomLimitOption() {
+        _uiState.update { state ->
+            val editor = state.limitEditor ?: return@update state
+            state.copy(
+                limitEditor = editor.copy(
+                    selectedPresetMinutes = null,
+                    isCustomSelected = true,
+                    error = null
                 )
             )
         }
@@ -473,7 +631,14 @@ class MainScreenController(
         val digitsOnly = input.filter { it in '0'..'9' }.take(4)
         _uiState.update { state ->
             val editor = state.limitEditor ?: return@update state
-            state.copy(limitEditor = editor.copy(minutesInput = digitsOnly, error = null))
+            state.copy(
+                limitEditor = editor.copy(
+                    selectedPresetMinutes = null,
+                    isCustomSelected = true,
+                    minutesInput = digitsOnly,
+                    error = null
+                )
+            )
         }
     }
 
@@ -483,68 +648,34 @@ class MainScreenController(
 
     suspend fun confirmLimitEditor(): Boolean {
         val editor = _uiState.value.limitEditor ?: return false
-        val minutes = editor.minutesInput.toIntOrNull()
+        val minutes = editor.resolvedMinutes
         if (minutes == null || minutes < 0) {
             _uiState.update {
-                it.copy(limitEditor = editor.copy(error = "Introduce un número de minutos mayor o igual a 0"))
+                it.copy(limitEditor = editor.copy(error = "Elige un tiempo válido (0 o más minutos)"))
             }
             return false
         }
 
-        if (editor.isNewApp) {
-            _uiState.update { it.copy(isProcessing = true) }
-            return try {
-                val resetResult = dailyResetCoordinator.checkAndPerformDailyReset()
-                val (dayId, nowUtc) = when (resetResult) {
-                    is DailyResetResult.ResetPerformed -> resetResult.newDayId to resetResult.snapshot.utcMillis
-                    is DailyResetResult.NoResetNeeded -> resetResult.currentDayId to resetResult.snapshot.utcMillis
-                }
-                appLimitRepository.addOrUpdateApp(
-                    packageName = editor.packageName,
-                    dailyLimitMinutes = minutes,
-                    currentDayId = dayId,
-                    nowMillis = nowUtc
-                )
-                _uiState.update {
-                    it.copy(
-                        destination = MainDestination.HOME,
-                        limitEditor = null,
-                        pendingProtectedAction = null,
-                        isProcessing = false,
-                        statusMessage = "${editor.appLabel} añadida (${DurationFormatter.formatMinutes(minutes)})"
-                    )
-                }
-                true
-            } catch (_: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isProcessing = false,
-                        limitEditor = editor.copy(error = "No se pudo añadir la aplicación")
-                    )
-                }
-                false
-            }
-        }
-
-        val action = PendingProtectedAction.EditAppLimit(
+        val save = PendingAppSave(
             packageName = editor.packageName,
             appLabel = editor.appLabel,
-            newLimitMinutes = minutes
+            mode = editor.mode,
+            dailyLimitMinutes = minutes,
+            isNewApp = editor.isNewApp
         )
-
-        _uiState.update {
-            it.copy(
-                limitEditor = null,
-                pendingProtectedAction = action,
-                pinInput = "",
-                pinError = null
-            )
-        }
-        return true
+        return dispatchAppSave(save, editor.currentApp)
     }
 
-    fun requestRemoveApp(app: TrackedApp) {
+    suspend fun requestRemoveApp(app: TrackedApp): Boolean {
         val label = _uiState.value.appLabelsByPackage[app.packageName] ?: labelResolver(app.packageName)
+        if (!AuthorizationPolicy.requiresPinToRemoveApp(app) || !pinRepository.isPinConfigured()) {
+            appLimitRepository.removeApp(app.packageName)
+            _uiState.update {
+                it.copy(statusMessage = "$label eliminada de la lista")
+            }
+            return true
+        }
+
         _uiState.update {
             it.copy(
                 pendingProtectedAction = PendingProtectedAction.RemoveApp(
@@ -555,6 +686,7 @@ class MainScreenController(
                 pinError = null
             )
         }
+        return false
     }
 
     fun cancelProtectedAction() {
@@ -577,6 +709,84 @@ class MainScreenController(
             return false
         }
 
+        return when (action) {
+            is PendingProtectedAction.UpdateApp -> persistAppSave(action.save)
+            is PendingProtectedAction.RemoveApp -> {
+                _uiState.update { it.copy(isProcessing = true, pinError = null) }
+                try {
+                    appLimitRepository.removeApp(action.packageName)
+                    _uiState.update {
+                        it.copy(
+                            destination = MainDestination.HOME,
+                            pendingProtectedAction = null,
+                            pinInput = "",
+                            pinError = null,
+                            isProcessing = false,
+                            statusMessage = "${action.appLabel} eliminada de la lista"
+                        )
+                    }
+                    true
+                } catch (_: Exception) {
+                    _uiState.update {
+                        it.copy(
+                            isProcessing = false,
+                            pinInput = "",
+                            pinError = "No se pudo guardar el cambio"
+                        )
+                    }
+                    false
+                }
+            }
+        }
+    }
+
+    private suspend fun dispatchAppSave(
+        save: PendingAppSave,
+        existingApp: TrackedApp?
+    ): Boolean {
+        // Deferred PIN creation: require creating a PIN the first time any app uses PIN mode.
+        if (save.mode == AppLimitMode.PIN && !pinRepository.isPinConfigured()) {
+            _uiState.update {
+                it.copy(
+                    destination = MainDestination.INITIAL_PIN_SETUP,
+                    pinSetupStep = PinSetupStep.ENTER_NEW_PIN,
+                    pinSetupFirstEntry = "",
+                    pinInput = "",
+                    pinError = null,
+                    limitEditor = null,
+                    modeSelector = null,
+                    pendingPostPinSetupSave = save
+                )
+            }
+            return true
+        }
+
+        val needsPin = existingApp != null && AuthorizationPolicy.requiresPinToSaveChanges(
+            currentApp = existingApp,
+            newMode = save.mode,
+            newLimitMinutes = if (save.mode.hasDailyLimit) save.dailyLimitMinutes else null
+        )
+
+        if (needsPin) {
+            _uiState.update {
+                it.copy(
+                    limitEditor = null,
+                    modeSelector = null,
+                    pendingProtectedAction = PendingProtectedAction.UpdateApp(save),
+                    pinInput = "",
+                    pinError = null
+                )
+            }
+            return true
+        }
+
+        return persistAppSave(save)
+    }
+
+    private suspend fun persistAppSave(
+        save: PendingAppSave,
+        markPinConfigured: Boolean = false
+    ): Boolean {
         _uiState.update { it.copy(isProcessing = true, pinError = null) }
         return try {
             val resetResult = dailyResetCoordinator.checkAndPerformDailyReset()
@@ -585,37 +795,34 @@ class MainScreenController(
                 is DailyResetResult.NoResetNeeded -> resetResult.currentDayId to resetResult.snapshot.utcMillis
             }
 
-            val message = when (action) {
-                is PendingProtectedAction.AddApp -> {
-                    appLimitRepository.addOrUpdateApp(
-                        packageName = action.packageName,
-                        dailyLimitMinutes = action.dailyLimitMinutes,
-                        currentDayId = dayId,
-                        nowMillis = nowUtc
-                    )
-                    "${action.appLabel} añadida (${DurationFormatter.formatMinutes(action.dailyLimitMinutes)})"
-                }
+            appLimitRepository.addOrUpdateApp(
+                packageName = save.packageName,
+                dailyLimitMinutes = save.dailyLimitMinutes,
+                currentDayId = dayId,
+                nowMillis = nowUtc,
+                mode = save.mode
+            )
 
-                is PendingProtectedAction.EditAppLimit -> {
-                    appLimitRepository.addOrUpdateApp(
-                        packageName = action.packageName,
-                        dailyLimitMinutes = action.newLimitMinutes,
-                        currentDayId = dayId,
-                        nowMillis = nowUtc
-                    )
-                    "Límite de ${action.appLabel} actualizado"
+            val message = if (save.isNewApp) {
+                if (save.mode.hasDailyLimit) {
+                    "${save.appLabel} añadida (${DurationFormatter.formatMinutes(save.dailyLimitMinutes)})"
+                } else {
+                    "${save.appLabel} añadida"
                 }
-
-                is PendingProtectedAction.RemoveApp -> {
-                    appLimitRepository.removeApp(action.packageName)
-                    "${action.appLabel} eliminada de la lista"
-                }
+            } else {
+                "${save.appLabel} actualizada"
             }
 
-            _uiState.update {
-                it.copy(
+            _uiState.update { state ->
+                state.copy(
                     destination = MainDestination.HOME,
+                    isPinConfigured = if (markPinConfigured) true else state.isPinConfigured,
+                    modeSelector = null,
+                    limitEditor = null,
                     pendingProtectedAction = null,
+                    pendingPostPinSetupSave = null,
+                    pinSetupStep = PinSetupStep.ENTER_NEW_PIN,
+                    pinSetupFirstEntry = "",
                     pinInput = "",
                     pinError = null,
                     isProcessing = false,
@@ -624,11 +831,10 @@ class MainScreenController(
             }
             true
         } catch (_: Exception) {
-            _uiState.update {
-                it.copy(
+            _uiState.update { state ->
+                state.copy(
                     isProcessing = false,
-                    pinInput = "",
-                    pinError = "No se pudo guardar el cambio"
+                    limitEditor = state.limitEditor?.copy(error = "No se pudo guardar el cambio")
                 )
             }
             false
@@ -642,6 +848,6 @@ class MainScreenController(
     }
 
     companion object {
-        private const val DEFAULT_NEW_LIMIT_MINUTES = ""
+        val LIMIT_PRESET_MINUTES: List<Int> = listOf(15, 30, 45, 60, 120)
     }
 }

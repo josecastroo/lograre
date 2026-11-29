@@ -32,14 +32,34 @@
 
     <!-- Acciones de app y edición de límite -->
     <string name="adjust_time">Ajustar tiempo</string>
+    <string name="change_mode">Cambiar modo</string>
     <string name="remove_app">Quitar de la lista</string>
     <string name="dialog_add_app_title">Añadir %1$s</string>
-    <string name="dialog_limit_hint">Define el límite diario en minutos. Con 0 se pedirá el PIN desde el primer intento.</string>
+    <string name="dialog_limit_hint">Elige el límite diario. Con 0 se pedirá el PIN desde el primer intento.</string>
+    <string name="dialog_limit_current">Actual: %1$s</string>
     <string name="dialog_limit_label">Minutos diarios</string>
+    <string name="limit_preset_15">15 min</string>
+    <string name="limit_preset_30">30 min</string>
+    <string name="limit_preset_45">45 min</string>
+    <string name="limit_preset_60">1 h</string>
+    <string name="limit_preset_120">2 h</string>
+    <string name="limit_preset_other">Otro</string>
     <string name="action_add_app_confirm">Añadir</string>
+    <string name="action_save">Guardar</string>
+    <string name="action_continue">Continuar</string>
     <string name="action_continue_with_pin">Continuar con PIN</string>
     <string name="action_cancel">Cancelar</string>
     <string name="action_back">Volver</string>
+
+    <!-- Modos de límite -->
+    <string name="mode_selector_title">Elige un modo</string>
+    <string name="mode_selector_subtitle">Cómo quieres limitar %1$s.</string>
+    <string name="mode_pin_title">Con PIN</string>
+    <string name="mode_pin_desc">Cuando se acaba tu tiempo, la app se bloquea hasta que introduces tu PIN.</string>
+    <string name="mode_pause_on_expiry_title">Pausa al agotar el tiempo</string>
+    <string name="mode_pause_on_expiry_desc">Cuando se acaba tu tiempo, una pausa de respiración y tú decides cuánto añadir.</string>
+    <string name="mode_pause_on_open_title">Pausa al abrir</string>
+    <string name="mode_pause_on_open_desc">Una pausa de respiración cada vez que abres la app. Sin límite de tiempo.</string>
 
     <!-- Hoja Apariencia -->
     <string name="appearance_title">Apariencia</string>
