@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.lograre.app.data.apps.AppIconLoader
+import com.lograre.app.domain.model.AppLimitMode
 import com.lograre.app.service.AccessibilityServiceState
 import com.lograre.app.service.PermissionStatusChecker
 import com.lograre.app.ui.components.ZenHaptics
@@ -44,6 +45,7 @@ import com.lograre.app.ui.main.InitialPinSetupScreen
 import com.lograre.app.ui.main.LimitEditorDialog
 import com.lograre.app.ui.main.MainDestination
 import com.lograre.app.ui.main.MainScreenController
+import com.lograre.app.ui.main.ModeSelectorScreen
 import com.lograre.app.ui.main.PendingProtectedAction
 import com.lograre.app.ui.main.PermissionsGuideScreen
 import com.lograre.app.ui.main.PinConfirmationScreen
@@ -108,13 +110,12 @@ class MainActivity : ComponentActivity() {
 
                 BackHandler(
                     enabled = uiState.pendingProtectedAction != null ||
-                        (uiState.destination != MainDestination.HOME &&
-                            uiState.destination != MainDestination.INITIAL_PIN_SETUP)
+                        uiState.destination != MainDestination.HOME
                 ) {
-                    if (uiState.pendingProtectedAction != null) {
-                        controller.cancelProtectedAction()
-                    } else {
-                        controller.navigateHome()
+                    when {
+                        uiState.pendingProtectedAction != null -> controller.cancelProtectedAction()
+                        uiState.destination == MainDestination.MODE_SELECTOR -> controller.navigateBackFromModeSelector()
+                        else -> controller.navigateHome()
                     }
                 }
 
@@ -182,6 +183,7 @@ class MainActivity : ComponentActivity() {
                                 InitialPinSetupScreen(
                                     uiState = uiState,
                                     pinErrorTrigger = pinErrorTrigger,
+                                    onBackClick = controller::navigateHome,
                                     onDigitClick = controller::onPinDigitPressed,
                                     onBackspaceClick = controller::onPinBackspacePressed,
                                     onClearClick = controller::onPinClearPressed,
@@ -215,7 +217,17 @@ class MainActivity : ComponentActivity() {
                                         }
                                     },
                                     onEditAppClick = controller::openEditAppLimitDialog,
-                                    onRemoveAppClick = controller::requestRemoveApp,
+                                    onChangeModeClick = controller::openModeSelectorForExistingApp,
+                                    onRemoveAppClick = { app ->
+                                        scope.launch(Dispatchers.IO) {
+                                            val removedDirectly = controller.requestRemoveApp(app)
+                                            if (removedDirectly) {
+                                                withContext(Dispatchers.Main) {
+                                                    ZenHaptics.confirm(view)
+                                                }
+                                            }
+                                        }
+                                    },
                                     onOpenPermissionsClick = {
                                         refreshPermissionsStatus()
                                         controller.openPermissionsGuide()
@@ -230,8 +242,25 @@ class MainActivity : ComponentActivity() {
                                     uiState = uiState,
                                     onBackClick = controller::navigateHome,
                                     onSearchQueryChanged = controller::onAppSearchQueryChanged,
-                                    onAppSelected = controller::openAddAppLimitDialog
+                                    onAppSelected = controller::openModeSelectorForNewApp
                                 )
+                            }
+
+                            MainDestination.MODE_SELECTOR -> {
+                                val selectorState = uiState.modeSelector
+                                if (selectorState != null) {
+                                    ModeSelectorScreen(
+                                        state = selectorState,
+                                        availableModes = uiState.availableModes,
+                                        onSelectMode = controller::selectModeOption,
+                                        onContinueClick = {
+                                            scope.launch(Dispatchers.IO) {
+                                                controller.confirmSelectedMode()
+                                            }
+                                        },
+                                        onBackClick = controller::navigateBackFromModeSelector
+                                    )
+                                }
                             }
 
                             MainDestination.PERMISSIONS_GUIDE -> {
@@ -275,12 +304,15 @@ class MainActivity : ComponentActivity() {
                 if (limitEditor != null) {
                     LimitEditorDialog(
                         state = limitEditor,
+                        onSelectPreset = controller::selectLimitPreset,
+                        onSelectCustom = controller::selectCustomLimitOption,
                         onMinutesChanged = controller::onLimitMinutesInputChanged,
                         onConfirm = {
-                            val wasNewApp = limitEditor.isNewApp
+                            val savesDirectly = !limitEditor.requiresPinOnConfirm &&
+                                (limitEditor.mode != AppLimitMode.PIN || uiState.isPinConfigured)
                             scope.launch(Dispatchers.IO) {
                                 val ok = controller.confirmLimitEditor()
-                                if (ok && wasNewApp) {
+                                if (ok && savesDirectly) {
                                     withContext(Dispatchers.Main) {
                                         ZenHaptics.confirm(view)
                                     }

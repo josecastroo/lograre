@@ -45,6 +45,7 @@ import com.lograre.app.ui.theme.ZenShapes
 fun AppearanceBottomSheet(
     currentThemeMode: ThemeMode,
     accessibilityEnabled: Boolean,
+    isPinConfigured: Boolean,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onOpenPermissionsClick: () -> Unit,
     onOpenChangePinClick: () -> Unit,
@@ -65,6 +66,7 @@ fun AppearanceBottomSheet(
         AppearanceSheetContent(
             currentThemeMode = currentThemeMode,
             accessibilityEnabled = accessibilityEnabled,
+            isPinConfigured = isPinConfigured,
             onSelectThemeMode = onSelectThemeMode,
             onOpenPermissionsClick = {
                 onDismiss()
@@ -83,6 +85,7 @@ fun AppearanceBottomSheet(
 internal fun AppearanceSheetContent(
     currentThemeMode: ThemeMode,
     accessibilityEnabled: Boolean,
+    isPinConfigured: Boolean,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onOpenPermissionsClick: () -> Unit,
     onOpenChangePinClick: () -> Unit
@@ -166,11 +169,13 @@ internal fun AppearanceSheetContent(
             onClick = onOpenPermissionsClick
         )
 
-        SheetActionRow(
-            title = stringResource(R.string.settings_change_pin_item),
-            badge = null,
-            onClick = onOpenChangePinClick
-        )
+        if (isPinConfigured) {
+            SheetActionRow(
+                title = stringResource(R.string.settings_change_pin_item),
+                badge = null,
+                onClick = onOpenChangePinClick
+            )
+        }
     }
 }
 
@@ -224,6 +229,7 @@ private fun AppearanceSheetLightPreview() {
             AppearanceSheetContent(
                 currentThemeMode = ThemeMode.SYSTEM,
                 accessibilityEnabled = false,
+                isPinConfigured = false,
                 onSelectThemeMode = {},
                 onOpenPermissionsClick = {},
                 onOpenChangePinClick = {}
@@ -240,6 +246,7 @@ private fun AppearanceSheetDarkPreview() {
             AppearanceSheetContent(
                 currentThemeMode = ThemeMode.DARK,
                 accessibilityEnabled = true,
+                isPinConfigured = true,
                 onSelectThemeMode = {},
                 onOpenPermissionsClick = {},
                 onOpenChangePinClick = {}

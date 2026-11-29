@@ -34,6 +34,7 @@ import com.lograre.app.ui.theme.ZenDimens
 fun InitialPinSetupScreen(
     uiState: MainUiState,
     pinErrorTrigger: Int = 0,
+    onBackClick: (() -> Unit)? = null,
     onDigitClick: (Char) -> Unit,
     onBackspaceClick: () -> Unit,
     onClearClick: () -> Unit = {},
@@ -65,12 +66,22 @@ fun InitialPinSetupScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(
                     horizontal = ZenDimens.ScreenHorizontalPadding,
-                    vertical = ZenDimens.Space32
+                    vertical = if (onBackClick != null) ZenDimens.Space16 else ZenDimens.Space32
                 ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(ZenDimens.Space16)
         ) {
-            Spacer(modifier = Modifier.height(ZenDimens.Space16))
+            if (onBackClick != null) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    ZenBackButton(
+                        onClick = onBackClick,
+                        enabled = !uiState.isProcessing,
+                        modifier = Modifier.align(Alignment.CenterStart)
+                    )
+                }
+            } else {
+                Spacer(modifier = Modifier.height(ZenDimens.Space16))
+            }
 
             Text(
                 text = title,

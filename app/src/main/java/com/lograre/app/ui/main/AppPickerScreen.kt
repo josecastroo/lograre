@@ -34,6 +34,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.lograre.app.R
 import com.lograre.app.data.apps.InstalledAppInfo
+import com.lograre.app.domain.model.AppLimitMode
 import com.lograre.app.ui.components.GlassCard
 import com.lograre.app.ui.components.ZenBackButton
 import com.lograre.app.ui.components.ZenBackground
@@ -54,7 +55,7 @@ fun AppPickerScreen(
 ) {
     val palette = LocalZenPalette.current
     val typo = LocalZenTypography.current
-    val selectedPackage = uiState.limitEditor?.packageName
+    val selectedPackage = uiState.modeSelector?.packageName ?: uiState.limitEditor?.packageName
 
     ZenBackground {
         Column(
@@ -256,8 +257,9 @@ private fun samplePickerState(): MainUiState = MainUiState(
     limitEditor = LimitEditorDialogState(
         packageName = "com.instagram.android",
         appLabel = "Instagram",
+        mode = AppLimitMode.PIN,
         isNewApp = true,
-        minutesInput = "30"
+        selectedPresetMinutes = 30
     )
 )
 

@@ -11,6 +11,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,8 +26,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -62,6 +66,7 @@ import com.lograre.app.ui.components.WaterLevelIndicator
 import com.lograre.app.ui.components.ZenBackground
 import com.lograre.app.ui.components.ZenButton
 import com.lograre.app.ui.components.ZenButtonStyle
+import com.lograre.app.ui.components.ZenPillChip
 import com.lograre.app.ui.components.ZenTextButton
 import com.lograre.app.ui.components.rememberAnimationsEnabled
 import com.lograre.app.ui.components.waterRipple
@@ -83,6 +88,7 @@ fun HomeScreen(
     onSelectThemeMode: (ThemeMode) -> Unit,
     onAddAppClick: () -> Unit,
     onEditAppClick: (TrackedApp) -> Unit,
+    onChangeModeClick: (TrackedApp) -> Unit,
     onRemoveAppClick: (TrackedApp) -> Unit,
     onOpenPermissionsClick: () -> Unit,
     onOpenChangePinClick: () -> Unit,
@@ -211,6 +217,7 @@ fun HomeScreen(
         AppearanceBottomSheet(
             currentThemeMode = currentThemeMode,
             accessibilityEnabled = uiState.permissionsStatus.accessibilityEnabled,
+            isPinConfigured = uiState.isPinConfigured,
             onSelectThemeMode = onSelectThemeMode,
             onOpenPermissionsClick = onOpenPermissionsClick,
             onOpenChangePinClick = onOpenChangePinClick,
@@ -223,9 +230,14 @@ fun HomeScreen(
         val label = uiState.appLabelsByPackage[appForSheet.packageName] ?: appForSheet.packageName
         AppActionsBottomSheet(
             appLabel = label,
+            showAdjustTime = appForSheet.mode.hasDailyLimit,
             onAdjustTime = {
                 selectedAppForActions = null
                 onEditAppClick(appForSheet)
+            },
+            onChangeMode = {
+                selectedAppForActions = null
+                onChangeModeClick(appForSheet)
             },
             onRemoveApp = {
                 selectedAppForActions = null
@@ -426,23 +438,20 @@ private fun TrackedAppZenCard(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                when (app.status) {
-                    AppLimitStatus.BLOCKED -> {
-                        Text(
-                            text = stringResource(R.string.status_paused),
-                            style = typo.label,
-                            color = palette.textSecondary
-                        )
-                    }
-                    AppLimitStatus.IGNORED_TODAY -> {
-                        Text(
-                            text = stringResource(R.string.status_free_today),
-                            style = typo.label,
-                            color = palette.textSecondary
-                        )
-                    }
-                    AppLimitStatus.ACTIVE -> Unit
+                val modeLabel = stringResource(modeTitleRes(app.mode))
+                val statusLabel = when (app.status) {
+                    AppLimitStatus.BLOCKED -> stringResource(R.string.status_paused)
+                    AppLimitStatus.IGNORED_TODAY -> stringResource(R.string.status_free_today)
+                    AppLimitStatus.ACTIVE -> null
                 }
+                val metaText = if (statusLabel != null) "$modeLabel · $statusLabel" else modeLabel
+                Text(
+                    text = metaText,
+                    style = typo.label,
+                    color = palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             WaterLevelIndicator(
@@ -495,7 +504,9 @@ private fun StaggeredItemContainer(
 @Composable
 private fun AppActionsBottomSheet(
     appLabel: String,
+    showAdjustTime: Boolean,
     onAdjustTime: () -> Unit,
+    onChangeMode: () -> Unit,
     onRemoveApp: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -529,10 +540,17 @@ private fun AppActionsBottomSheet(
                 style = typo.title,
                 color = palette.text
             )
+            if (showAdjustTime) {
+                ZenButton(
+                    text = stringResource(R.string.adjust_time),
+                    onClick = onAdjustTime,
+                    style = ZenButtonStyle.PRIMARY
+                )
+            }
             ZenButton(
-                text = stringResource(R.string.adjust_time),
-                onClick = onAdjustTime,
-                style = ZenButtonStyle.PRIMARY
+                text = stringResource(R.string.change_mode),
+                onClick = onChangeMode,
+                style = if (showAdjustTime) ZenButtonStyle.SECONDARY else ZenButtonStyle.PRIMARY
             )
             ZenButton(
                 text = stringResource(R.string.remove_app),
@@ -543,9 +561,12 @@ private fun AppActionsBottomSheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LimitEditorDialog(
     state: LimitEditorDialogState,
+    onSelectPreset: (Int) -> Unit,
+    onSelectCustom: () -> Unit,
     onMinutesChanged: (String) -> Unit,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
@@ -554,6 +575,12 @@ fun LimitEditorDialog(
     val typo = LocalZenTypography.current
     val dialogBackground = palette.surface.compositeOver(palette.bgTop)
 
+    val confirmLabel = when {
+        state.requiresPinOnConfirm -> stringResource(R.string.action_continue_with_pin)
+        state.isNewApp -> stringResource(R.string.action_add_app_confirm)
+        else -> stringResource(R.string.action_save)
+    }
+
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -561,6 +588,7 @@ fun LimitEditorDialog(
                 .clip(ZenShapes.Dialog)
                 .background(dialogBackground, ZenShapes.Dialog)
                 .border(ZenDimens.BorderWidth, palette.border, ZenShapes.Dialog)
+                .verticalScroll(rememberScrollState())
                 .padding(ZenDimens.Space24),
             verticalArrangement = Arrangement.spacedBy(ZenDimens.Space16)
         ) {
@@ -580,25 +608,58 @@ fun LimitEditorDialog(
                 color = palette.textSecondary
             )
 
-            OutlinedTextField(
-                value = state.minutesInput,
-                onValueChange = onMinutesChanged,
-                label = { Text(stringResource(R.string.dialog_limit_label)) },
-                singleLine = true,
-                shape = ZenShapes.WaterCapsule,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                isError = state.error != null,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = palette.accent,
-                    unfocusedBorderColor = palette.border,
-                    focusedTextColor = palette.text,
-                    unfocusedTextColor = palette.text,
-                    focusedLabelColor = palette.accent,
-                    unfocusedLabelColor = palette.textSecondary,
-                    cursorColor = palette.accent
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
+            val existingApp = state.currentApp
+            if (existingApp != null && existingApp.mode.hasDailyLimit) {
+                Text(
+                    text = stringResource(
+                        R.string.dialog_limit_current,
+                        DurationFormatter.formatMinutes(existingApp.dailyLimitMinutes)
+                    ),
+                    style = typo.label,
+                    color = palette.textSecondary
+                )
+            }
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ZenDimens.Space8),
+                verticalArrangement = Arrangement.spacedBy(ZenDimens.Space8)
+            ) {
+                MainScreenController.LIMIT_PRESET_MINUTES.forEach { preset ->
+                    ZenPillChip(
+                        text = stringResource(limitPresetLabelRes(preset)),
+                        selected = state.selectedPresetMinutes == preset,
+                        onClick = { onSelectPreset(preset) }
+                    )
+                }
+                ZenPillChip(
+                    text = stringResource(R.string.limit_preset_other),
+                    selected = state.isCustomSelected,
+                    onClick = onSelectCustom
+                )
+            }
+
+            if (state.isCustomSelected) {
+                OutlinedTextField(
+                    value = state.minutesInput,
+                    onValueChange = onMinutesChanged,
+                    label = { Text(stringResource(R.string.dialog_limit_label)) },
+                    singleLine = true,
+                    shape = ZenShapes.WaterCapsule,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = state.error != null,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.border,
+                        focusedTextColor = palette.text,
+                        unfocusedTextColor = palette.text,
+                        focusedLabelColor = palette.accent,
+                        unfocusedLabelColor = palette.textSecondary,
+                        cursorColor = palette.accent
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
             if (state.error != null) {
                 Text(
@@ -609,13 +670,10 @@ fun LimitEditorDialog(
             }
 
             ZenButton(
-                text = if (state.isNewApp) {
-                    stringResource(R.string.action_add_app_confirm)
-                } else {
-                    stringResource(R.string.action_continue_with_pin)
-                },
+                text = confirmLabel,
                 onClick = onConfirm,
-                style = ZenButtonStyle.PRIMARY
+                style = ZenButtonStyle.PRIMARY,
+                enabled = state.canConfirm
             )
 
             Box(
@@ -630,6 +688,15 @@ fun LimitEditorDialog(
             }
         }
     }
+}
+
+private fun limitPresetLabelRes(minutes: Int): Int = when (minutes) {
+    15 -> R.string.limit_preset_15
+    30 -> R.string.limit_preset_30
+    45 -> R.string.limit_preset_45
+    60 -> R.string.limit_preset_60
+    120 -> R.string.limit_preset_120
+    else -> R.string.limit_preset_other
 }
 
 private fun sampleHomeUiState(): MainUiState = MainUiState(
@@ -663,6 +730,7 @@ private fun HomeScreenLightPreview() {
             onSelectThemeMode = {},
             onAddAppClick = {},
             onEditAppClick = {},
+            onChangeModeClick = {},
             onRemoveAppClick = {},
             onOpenPermissionsClick = {},
             onOpenChangePinClick = {},
@@ -681,6 +749,7 @@ private fun HomeScreenDarkPreview() {
             onSelectThemeMode = {},
             onAddAppClick = {},
             onEditAppClick = {},
+            onChangeModeClick = {},
             onRemoveAppClick = {},
             onOpenPermissionsClick = {},
             onOpenChangePinClick = {},
@@ -705,6 +774,7 @@ private fun HomeScreenLargeFontPreview() {
             onSelectThemeMode = {},
             onAddAppClick = {},
             onEditAppClick = {},
+            onChangeModeClick = {},
             onRemoveAppClick = {},
             onOpenPermissionsClick = {},
             onOpenChangePinClick = {},
