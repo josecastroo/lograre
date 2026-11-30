@@ -5,6 +5,8 @@ import com.lograre.app.data.apps.AndroidInstalledAppsProvider
 import com.lograre.app.data.apps.InstalledAppsProvider
 import com.lograre.app.data.local.LograreDatabase
 import com.lograre.app.data.network.SntpClient
+import com.lograre.app.data.preferences.PausePreferenceRepository
+import com.lograre.app.data.preferences.SharedPrefsPauseStorage
 import com.lograre.app.data.repository.AppLimitRepository
 import com.lograre.app.data.repository.TrustedClockStateRepository
 import com.lograre.app.data.security.KeystorePinStorage
@@ -71,6 +73,9 @@ class LograreContainer(application: Application) {
 
     val themePreferenceRepository: ThemePreferenceRepository =
         ThemePreferenceRepository(SharedPrefsThemeStorage(application))
+
+    val pausePreferenceRepository: PausePreferenceRepository =
+        PausePreferenceRepository(SharedPrefsPauseStorage(application))
 
     private val androidWarningNotifier = AndroidFiveMinuteWarningNotifier(application)
     val warningNotifier: FiveMinuteWarningNotifier = androidWarningNotifier

@@ -4,8 +4,9 @@ package com.lograre.app.domain.tracker
  * Decoupled hook invoked when a tracked app reaches its daily limit.
  * Wired to LockScreenActivity in Step 4.
  */
-fun interface AppBlockLauncher {
+interface AppBlockLauncher {
     fun launchBlockScreen(packageName: String)
+    fun launchPauseOnExpiryScreen(packageName: String)
 }
 
 /**

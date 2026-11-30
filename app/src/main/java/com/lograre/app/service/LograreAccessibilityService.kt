@@ -318,6 +318,8 @@ class LograreAccessibilityService : AccessibilityService() {
             TrackerAction.None -> Unit
             is TrackerAction.BlockRequired ->
                 container.appBlockLauncher.launchBlockScreen(action.packageName)
+            is TrackerAction.PauseOnExpiryRequired ->
+                container.appBlockLauncher.launchPauseOnExpiryScreen(action.packageName)
             is TrackerAction.FiveMinuteWarning ->
                 container.warningNotifier.notifyFiveMinutesRemaining(
                     action.packageName,

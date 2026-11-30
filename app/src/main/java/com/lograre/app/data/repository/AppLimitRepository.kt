@@ -54,6 +54,13 @@ class AppLimitRepository(
                 mode = mode.storageValue,
                 dailyLimitMinutes = dailyLimitMinutes
             )
+            if (mode != AppLimitMode.PIN && existing.ignoredToday) {
+                trackedAppDao.setIgnoredToday(
+                    packageName = packageName,
+                    ignored = false,
+                    dayId = currentDayId
+                )
+            }
         }
     }
 

@@ -29,7 +29,8 @@ data class TrackedApp(
 
     val status: AppLimitStatus
         get() = when {
-            ignoredToday -> AppLimitStatus.IGNORED_TODAY
+            !mode.hasDailyLimit -> AppLimitStatus.ACTIVE
+            mode == AppLimitMode.PIN && ignoredToday -> AppLimitStatus.IGNORED_TODAY
             effectiveLimitMillis == 0L || usedMillisToday >= effectiveLimitMillis -> AppLimitStatus.BLOCKED
             else -> AppLimitStatus.ACTIVE
         }

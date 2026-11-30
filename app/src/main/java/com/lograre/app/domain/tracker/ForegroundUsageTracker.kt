@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.withLock
 sealed interface TrackerAction {
     data object None : TrackerAction
     data class BlockRequired(val packageName: String) : TrackerAction
+    data class PauseOnExpiryRequired(val packageName: String) : TrackerAction
     data class FiveMinuteWarning(
         val packageName: String,
         val remainingMillis: Long
