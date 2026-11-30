@@ -729,8 +729,16 @@ class MainScreenController(
     }
 
     fun cancelProtectedAction() {
-        _uiState.update {
-            it.copy(
+        _uiState.update { state ->
+            val fallbackDestination = if (
+                state.destination == MainDestination.MODE_SELECTOR && state.modeSelector == null
+            ) {
+                MainDestination.HOME
+            } else {
+                state.destination
+            }
+            state.copy(
+                destination = fallbackDestination,
                 pendingProtectedAction = null,
                 pinInput = "",
                 pinError = null
@@ -811,7 +819,6 @@ class MainScreenController(
             _uiState.update {
                 it.copy(
                     limitEditor = null,
-                    modeSelector = null,
                     pendingProtectedAction = PendingProtectedAction.UpdateApp(save),
                     pinInput = "",
                     pinError = null

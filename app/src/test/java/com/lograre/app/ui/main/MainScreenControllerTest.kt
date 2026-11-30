@@ -410,4 +410,25 @@ class MainScreenControllerTest {
         assertTrue(hPin.controller.submitProtectedActionPin())
         assertEquals(AppLimitMode.PAUSE_ON_OPEN, hPin.appRepo.getApp(tiktok.packageName)!!.mode)
     }
+
+    @Test
+    fun `cancelling PIN confirmation while changing mode returns cleanly to ModeSelectorScreen`() = runTest {
+        val h = Harness(initialPin = "2468")
+        val dayId = h.trustedClock.now().dayId
+        val pkg = "com.instagram.android"
+        h.appRepo.addOrUpdateApp(pkg, 20, dayId, h.startUtc, mode = AppLimitMode.PIN)
+        val pinApp = h.appRepo.getApp(pkg)!!
+
+        h.controller.openModeSelectorForExistingApp(pinApp)
+        h.controller.selectModeOption(AppLimitMode.PAUSE_ON_OPEN)
+        assertTrue(h.controller.confirmSelectedMode())
+        assertNotNull(h.controller.uiState.value.pendingProtectedAction)
+
+        h.controller.cancelProtectedAction()
+        val afterCancel = h.controller.uiState.value
+        assertNull(afterCancel.pendingProtectedAction)
+        assertEquals(MainDestination.MODE_SELECTOR, afterCancel.destination)
+        assertNotNull(afterCancel.modeSelector)
+        assertEquals(AppLimitMode.PIN, h.appRepo.getApp(pkg)!!.mode)
+    }
 }
