@@ -246,7 +246,11 @@ private fun buildSummaryText(apps: List<TrackedApp>): String {
     }
     val availableCount = appsWithLimit.count { !it.isBlocked }
     return when {
-        availableCount == 0 -> stringResource(R.string.home_summary_all_paused)
+        availableCount == 0 -> if (appsWithLimit.any { it.mode == AppLimitMode.PAUSE_ON_EXPIRY }) {
+            stringResource(R.string.home_summary_all_time_up)
+        } else {
+            stringResource(R.string.home_summary_all_paused)
+        }
         availableCount == 1 -> stringResource(R.string.home_summary_available_one)
         else -> stringResource(R.string.home_summary_available_many, availableCount)
     }

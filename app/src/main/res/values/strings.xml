@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">lograre</string>
     <string name="accessibility_service_label">lograre - Control de tiempo</string>
-    <string name="accessibility_service_description">Detecta qué aplicación está en primer plano para contar su tiempo de uso diario y mostrar la pantalla de PIN al agotarse el límite. No lee contenido de pantalla ni contraseñas.</string>
+    <string name="accessibility_service_description">Detecta qué aplicación está en primer plano para mostrar tus pausas o la pantalla de PIN según el modo de cada app. No lee contenido de pantalla ni contraseñas.</string>
 
     <!-- Saludos de pantalla principal -->
     <string name="greeting_morning">Buenos días</string>
@@ -13,6 +13,7 @@
     <string name="home_summary_available_one">1 app con tiempo disponible hoy</string>
     <string name="home_summary_available_many">%1$d apps con tiempo disponible hoy</string>
     <string name="home_summary_all_paused">Todas tus apps están bloqueadas por hoy</string>
+    <string name="home_summary_all_time_up">Se agotó el tiempo de tus apps por hoy</string>
     <string name="home_summary_empty">Usa tu tiempo con intención.</string>
     <plurals name="home_summary_pause_open_only">
         <item quantity="one">1 app con pausa al abrir</item>
@@ -27,7 +28,7 @@
     <string name="home_accessibility_needed_title">Activa el permiso de accesibilidad</string>
     <string name="home_accessibility_needed_body">Es necesario para avisarte y hacer una pausa cuando se acabe tu tiempo.</string>
     <string name="home_open_permissions">Guía de permisos</string>
-    <string name="home_settings_cd">Abrir apariencia y opciones</string>
+    <string name="home_settings_cd">Abrir ajustes</string>
 
     <!-- Estados y nivel de agua -->
     <string name="status_paused">Bloqueada</string>
@@ -142,7 +143,7 @@
     <string name="permissions_status_active">Activo</string>
     <string name="permissions_status_pending">Pendiente</string>
     <string name="perm_accessibility_title">Servicio de accesibilidad</string>
-    <string name="perm_accessibility_desc">Detecta la app en primer plano para medir el tiempo diario y mostrar la pausa con PIN.</string>
+    <string name="perm_accessibility_desc">Detecta la app en primer plano para medir tu tiempo diario y mostrar tus pausas o la pantalla de PIN.</string>
     <string name="perm_accessibility_action_enable">Activar accesibilidad</string>
     <string name="perm_accessibility_action_review">Revisar ajuste</string>
     <string name="perm_notifications_title">Notificaciones</string>

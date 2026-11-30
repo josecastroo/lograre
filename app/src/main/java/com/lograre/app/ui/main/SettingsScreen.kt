@@ -28,6 +28,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -325,6 +328,7 @@ private fun StepperCircleButton(
             .clip(CircleShape)
             .background(palette.surface, CircleShape)
             .border(ZenDimens.BorderWidth, palette.border, CircleShape)
+            .semantics { this.contentDescription = contentDescription }
             .waterRipple(
                 enabled = enabled,
                 onClickLabel = contentDescription,
@@ -336,7 +340,8 @@ private fun StepperCircleButton(
         Text(
             text = symbol,
             style = typo.title,
-            color = palette.text
+            color = palette.text,
+            modifier = Modifier.clearAndSetSemantics {}
         )
     }
 }

@@ -610,7 +610,8 @@ internal fun LockScreenContent(
                         text = stringResource(R.string.action_continue),
                         onClick = onContinueOpenPause,
                         style = ZenButtonStyle.PRIMARY,
-                        enabled = !uiState.isProcessing
+                        enabled = !uiState.isProcessing,
+                        modifier = Modifier.semantics { traversalIndex = 1f }
                     )
 
                     ZenTextButton(
