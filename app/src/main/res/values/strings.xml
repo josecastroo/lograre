@@ -23,11 +23,13 @@
 
     <!-- Estados y nivel de agua -->
     <string name="status_paused">Bloqueada</string>
+    <string name="status_time_up">Tiempo agotado</string>
     <string name="status_free_today">Libre hoy</string>
     <string name="app_usage_summary">%1$s de %2$s</string>
     <string name="app_usage_summary_with_extra">%1$s de %2$s (+%3$d min)</string>
     <string name="water_cd_remaining">%1$s, quedan %2$d de %3$d minutos</string>
     <string name="water_cd_paused">%1$s, bloqueada</string>
+    <string name="water_cd_time_up">%1$s, tiempo agotado</string>
     <string name="water_cd_free_today">%1$s, libre hoy</string>
 
     <!-- Acciones de app y edición de límite -->
@@ -61,21 +63,36 @@
     <string name="mode_pause_on_open_title">Pausa al abrir</string>
     <string name="mode_pause_on_open_desc">Una pausa de respiración cada vez que abres la app. Sin límite de tiempo.</string>
 
-    <!-- Hoja Apariencia -->
+    <!-- Ajustes -->
+    <string name="settings_title">Ajustes</string>
     <string name="appearance_title">Apariencia</string>
     <string name="theme_mode_system">Sistema</string>
     <string name="theme_mode_light">Claro</string>
     <string name="theme_mode_dark">Oscuro</string>
+    <string name="settings_pauses_title">Pausas</string>
+    <string name="settings_pause_expiry_title">Pausa al agotar el tiempo</string>
+    <string name="settings_pause_expiry_desc">Duración de la pausa de respiración antes de añadir tiempo.</string>
+    <string name="settings_pause_expiry_range">Mínimo 1 min · Máximo 10 min</string>
+    <string name="settings_pause_decrease_cd">Reducir duración</string>
+    <string name="settings_pause_increase_cd">Aumentar duración</string>
+    <string name="pause_preset_1m">1 min</string>
+    <string name="pause_preset_2m">2 min</string>
+    <string name="pause_preset_5m">5 min</string>
+    <string name="pause_preset_10m">10 min</string>
+    <string name="settings_other_title">Opciones</string>
     <string name="settings_permissions_item">Guía de permisos</string>
     <string name="settings_permissions_pending">Pendiente</string>
     <string name="settings_change_pin_item">Cambiar PIN</string>
 
-    <!-- Pantalla de bloqueo y PIN (base compartida en strings.xml) -->
+    <!-- Pantalla de bloqueo y pausa -->
     <string name="lock_title">Tu tiempo en %1$s terminó por hoy.</string>
+    <string name="pause_expiry_title">Tu tiempo en %1$s se acabó.</string>
     <string name="lock_subtitle">Respira un momento.</string>
     <string name="lock_subtitle_enter_pin">Introduce tu PIN</string>
     <string name="lock_talkback_wait">El PIN estará disponible en %1$d segundos</string>
     <string name="lock_talkback_keypad_ready">Teclado disponible. Escribe tu PIN.</string>
+    <string name="pause_expiry_talkback_wait">Podrás añadir tiempo en %1$d segundos</string>
+    <string name="pause_expiry_talkback_ready">Ya puedes añadir tiempo o salir.</string>
     <string name="pin_incorrect">Ese no es el código. Respira e inténtalo de nuevo.</string>
     <string name="pin_setup_title">Elige un PIN</string>
     <string name="pin_setup_subtitle">Pide a alguien de confianza que lo escriba por ti.</string>

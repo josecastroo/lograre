@@ -64,6 +64,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.lograre.app.LograreApplication
 import com.lograre.app.R
+import com.lograre.app.domain.model.AppLimitMode
 import com.lograre.app.ui.components.BREATH_CYCLE_DURATION_MS
 import com.lograre.app.ui.components.BreathingCircle
 import com.lograre.app.ui.components.GlassCard
@@ -128,6 +129,7 @@ private sealed interface ExtraTimeChoice {
 class LockScreenActivity : ComponentActivity() {
 
     private var blockedPackageState by mutableStateOf<String?>(null)
+    private var overlayModeState by mutableStateOf(AppLimitMode.PIN)
     private var lockSessionId by mutableIntStateOf(0)
     private var unlockedAndReturning: Boolean = false
 
@@ -141,6 +143,7 @@ class LockScreenActivity : ComponentActivity() {
             return
         }
         blockedPackageState = initialPackage
+        overlayModeState = AppLimitMode.fromStorageValue(intent.getStringExtra(EXTRA_OVERLAY_MODE))
         lockSessionId += 1
 
         val container = (application as LograreApplication).container
@@ -149,26 +152,35 @@ class LockScreenActivity : ComponentActivity() {
             val themeMode by container.themePreferenceRepository.themeMode.collectAsState()
             AppTheme(themeMode = themeMode) {
                 val activePackage = blockedPackageState
+                val activeMode = overlayModeState
                 if (activePackage == null) {
                     LaunchedEffect(Unit) { goToLauncherAndFinish() }
                     return@AppTheme
                 }
 
                 val appLabel = remember(activePackage) { resolveAppLabel(activePackage) }
-                val controller = remember(activePackage) {
+                val controller = remember(activePackage, activeMode, lockSessionId) {
                     LockScreenController(
                         packageName = activePackage,
                         appLabel = appLabel,
                         pinRepository = container.pinRepository,
                         appLimitRepository = container.appLimitRepository,
-                        dailyResetCoordinator = container.dailyResetCoordinator
+                        dailyResetCoordinator = container.dailyResetCoordinator,
+                        mode = activeMode
                     )
+                }
+                val pauseDurationMillis = remember(activePackage, activeMode, lockSessionId) {
+                    when (activeMode) {
+                        AppLimitMode.PAUSE_ON_EXPIRY ->
+                            container.pausePreferenceRepository.getCurrentSync().pauseOnExpirySeconds * 1_000L
+                        else -> null
+                    }
                 }
                 val uiState by controller.uiState.collectAsState()
                 val scope = rememberCoroutineScope()
                 val view = LocalView.current
 
-                var pinErrorTrigger by remember(activePackage) { mutableIntStateOf(0) }
+                var pinErrorTrigger by remember(activePackage, lockSessionId) { mutableIntStateOf(0) }
 
                 BackHandler {
                     controller.onExitRequested()
@@ -192,6 +204,8 @@ class LockScreenActivity : ComponentActivity() {
                     sessionKey = lockSessionId,
                     pinErrorTrigger = pinErrorTrigger,
                     requiredBreathCycles = BREATH_CYCLES_BEFORE_KEYPAD,
+                    pauseDurationMillis = pauseDurationMillis,
+                    onPauseCompleted = controller::onPauseCompleted,
                     onDigitClick = controller::onDigitPressed,
                     onBackspaceClick = controller::onBackspacePressed,
                     onSubmitPin = {
@@ -245,6 +259,7 @@ class LockScreenActivity : ComponentActivity() {
         if (newPackage != null) {
             unlockedAndReturning = false
             blockedPackageState = newPackage
+            overlayModeState = AppLimitMode.fromStorageValue(intent.getStringExtra(EXTRA_OVERLAY_MODE))
             lockSessionId += 1
         }
     }
@@ -274,11 +289,17 @@ class LockScreenActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_BLOCKED_PACKAGE = "com.lograre.app.EXTRA_BLOCKED_PACKAGE"
+        const val EXTRA_OVERLAY_MODE = "com.lograre.app.EXTRA_OVERLAY_MODE"
         const val BREATH_CYCLES_BEFORE_KEYPAD: Int = 2
 
-        fun createIntent(context: Context, packageName: String): Intent =
+        fun createIntent(
+            context: Context,
+            packageName: String,
+            mode: AppLimitMode = AppLimitMode.PIN
+        ): Intent =
             Intent(context, LockScreenActivity::class.java).apply {
                 putExtra(EXTRA_BLOCKED_PACKAGE, packageName)
+                putExtra(EXTRA_OVERLAY_MODE, mode.storageValue)
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or
@@ -294,6 +315,8 @@ internal fun LockScreenContent(
     sessionKey: Int = 0,
     pinErrorTrigger: Int,
     requiredBreathCycles: Int,
+    pauseDurationMillis: Long? = null,
+    onPauseCompleted: () -> Unit = {},
     onDigitClick: (Char) -> Unit,
     onBackspaceClick: () -> Unit,
     onSubmitPin: () -> Unit,
@@ -310,28 +333,39 @@ internal fun LockScreenContent(
     val density = LocalDensity.current
     val view = LocalView.current
 
-    val totalWaitMs = remember(requiredBreathCycles) {
-        totalWaitDurationMillis(requiredBreathCycles)
+    val totalWaitMs = remember(requiredBreathCycles, pauseDurationMillis) {
+        (pauseDurationMillis ?: totalWaitDurationMillis(requiredBreathCycles)).coerceAtLeast(0L)
     }
-    val waitSeconds = remember(requiredBreathCycles) {
-        totalWaitSeconds(requiredBreathCycles)
+    val waitSeconds = remember(totalWaitMs) {
+        (totalWaitMs / 1_000L).toInt()
     }
 
-    var elapsedWaitMs by remember(sessionKey, uiState.packageName, requiredBreathCycles) {
+    var elapsedWaitMs by remember(sessionKey, uiState.packageName, uiState.mode, totalWaitMs) {
         mutableLongStateOf(0L)
     }
-    var completionRippleTrigger by remember(sessionKey, uiState.packageName, requiredBreathCycles) {
+    var completionRippleTrigger by remember(sessionKey, uiState.packageName, uiState.mode, totalWaitMs) {
         mutableIntStateOf(0)
     }
-    var completionNotified by remember(sessionKey, uiState.packageName, requiredBreathCycles) {
-        mutableStateOf(totalWaitMs <= 0L)
+    var completionNotified by remember(sessionKey, uiState.packageName, uiState.mode, totalWaitMs) {
+        mutableStateOf(false)
     }
 
-    // Monotonic linear wait loop (continues rising linearly even when ANIMATOR_DURATION_SCALE == 0,
-    // and pauses when the screen is not RESUMED).
-    LaunchedEffect(sessionKey, uiState.packageName, requiredBreathCycles, uiState.stage, isResumed) {
-        if (uiState.stage != LockScreenStage.PIN_ENTRY || totalWaitMs <= 0L) {
+    val isTimedStage = uiState.stage == LockScreenStage.PIN_ENTRY ||
+        uiState.stage == LockScreenStage.PAUSE_WAITING
+
+    LaunchedEffect(sessionKey, uiState.packageName, uiState.mode, totalWaitMs, uiState.stage, isResumed) {
+        if (!isTimedStage) {
             elapsedWaitMs = totalWaitMs
+            return@LaunchedEffect
+        }
+        if (totalWaitMs <= 0L) {
+            elapsedWaitMs = 0L
+            if (!completionNotified) {
+                completionNotified = true
+                if (uiState.stage == LockScreenStage.PAUSE_WAITING) {
+                    onPauseCompleted()
+                }
+            }
             return@LaunchedEffect
         }
         if (!isResumed || elapsedWaitMs >= totalWaitMs) return@LaunchedEffect
@@ -351,21 +385,27 @@ internal fun LockScreenContent(
             if (animationsEnabled) {
                 completionRippleTrigger += 1
             }
+            if (uiState.stage == LockScreenStage.PAUSE_WAITING) {
+                onPauseCompleted()
+            }
         }
     }
 
-    val waterLevel = remember(elapsedWaitMs, totalWaitMs, uiState.stage) {
-        if (uiState.stage != LockScreenStage.PIN_ENTRY) {
+    val waterLevel = remember(elapsedWaitMs, totalWaitMs, isTimedStage) {
+        if (!isTimedStage) {
             1f
         } else {
             computeWaterFillFraction(elapsedWaitMs, totalWaitMs)
         }
     }
-    val showKeypad = shouldShowLockKeypad(
-        elapsedMillis = elapsedWaitMs,
-        requiredBreathCycles = requiredBreathCycles
-    )
-    val isCompactCircle = uiState.stage != LockScreenStage.PIN_ENTRY || showKeypad
+    val showKeypad = uiState.stage == LockScreenStage.PIN_ENTRY &&
+        shouldShowLockKeypad(
+            elapsedMillis = elapsedWaitMs,
+            requiredBreathCycles = requiredBreathCycles
+        )
+    val isWaitingPhase = uiState.stage == LockScreenStage.PAUSE_WAITING ||
+        (uiState.stage == LockScreenStage.PIN_ENTRY && !showKeypad)
+    val isCompactCircle = !isWaitingPhase
 
     val iconSize by animateDpAsState(
         targetValue = if (isCompactCircle) ZenDimens.AppIconSize else ZenDimens.LockScreenAppIconSize,
@@ -376,9 +416,11 @@ internal fun LockScreenContent(
         label = "lock_icon_size"
     )
 
-    // TalkBack polite live region: announces ONCE on open ("El PIN estará disponible en N segundos")
-    // and ONCE when the keypad becomes available ("Teclado disponible. Escribe tu PIN.").
     val circleTalkBackAnnouncement = when {
+        uiState.mode == AppLimitMode.PAUSE_ON_EXPIRY && uiState.stage == LockScreenStage.PAUSE_WAITING && waitSeconds > 0 ->
+            stringResource(R.string.pause_expiry_talkback_wait, waitSeconds)
+        uiState.mode == AppLimitMode.PAUSE_ON_EXPIRY && uiState.stage == LockScreenStage.UNLOCKED_OPTIONS ->
+            stringResource(R.string.pause_expiry_talkback_ready)
         uiState.stage != LockScreenStage.PIN_ENTRY -> ""
         !showKeypad && waitSeconds > 0 -> stringResource(R.string.lock_talkback_wait, waitSeconds)
         else -> stringResource(R.string.lock_talkback_keypad_ready)
@@ -397,7 +439,7 @@ internal fun LockScreenContent(
                 )
                 .semantics { isTraversalGroup = true },
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = if (!showKeypad && uiState.stage == LockScreenStage.PIN_ENTRY) {
+            verticalArrangement = if (isWaitingPhase) {
                 Arrangement.Center
             } else {
                 Arrangement.spacedBy(ZenDimens.Space16)
@@ -422,7 +464,7 @@ internal fun LockScreenContent(
                 )
             }
 
-            if (!showKeypad && uiState.stage == LockScreenStage.PIN_ENTRY) {
+            if (isWaitingPhase) {
                 Spacer(modifier = Modifier.height(ZenDimens.Space24))
             }
 
@@ -434,13 +476,19 @@ internal fun LockScreenContent(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(ZenDimens.Space8)
             ) {
+                val titleText = when (uiState.mode) {
+                    AppLimitMode.PAUSE_ON_EXPIRY -> stringResource(R.string.pause_expiry_title, uiState.appLabel)
+                    else -> stringResource(R.string.lock_title, uiState.appLabel)
+                }
                 Text(
-                    text = stringResource(R.string.lock_title, uiState.appLabel),
+                    text = titleText,
                     style = typo.title,
                     color = palette.text,
                     textAlign = TextAlign.Center
                 )
                 val subtitleText = when (uiState.stage) {
+                    LockScreenStage.PAUSE_WAITING ->
+                        stringResource(R.string.lock_subtitle)
                     LockScreenStage.UNLOCKED_OPTIONS ->
                         stringResource(R.string.lock_unlocked_subtitle, uiState.appLabel)
                     LockScreenStage.PIN_NOT_CONFIGURED ->
@@ -486,6 +534,17 @@ internal fun LockScreenContent(
             }
 
             when (uiState.stage) {
+                LockScreenStage.PAUSE_WAITING -> {
+                    Spacer(modifier = Modifier.height(ZenDimens.Space32))
+
+                    ZenTextButton(
+                        text = stringResource(R.string.action_exit),
+                        onClick = onExitToLauncher,
+                        color = palette.textSecondary,
+                        modifier = Modifier.semantics { traversalIndex = 3f }
+                    )
+                }
+
                 LockScreenStage.PIN_ENTRY -> {
                     AnimatedVisibility(
                         visible = showKeypad,
@@ -552,6 +611,7 @@ internal fun LockScreenContent(
                 LockScreenStage.UNLOCKED_OPTIONS -> {
                     UnlockedOptionsSection(
                         uiState = uiState,
+                        showIgnoreToday = uiState.mode == AppLimitMode.PIN,
                         onPresetExtraMinutes = onPresetExtraMinutes,
                         onCustomMinutesChanged = onCustomMinutesChanged,
                         onSubmitCustomMinutes = onSubmitCustomMinutes,
@@ -577,6 +637,7 @@ internal fun LockScreenContent(
 @Composable
 private fun UnlockedOptionsSection(
     uiState: LockScreenUiState,
+    showIgnoreToday: Boolean,
     onPresetExtraMinutes: (Int) -> Unit,
     onCustomMinutesChanged: (String) -> Unit,
     onSubmitCustomMinutes: () -> Unit,
@@ -709,12 +770,14 @@ private fun UnlockedOptionsSection(
             }
         }
 
-        ZenButton(
-            text = stringResource(R.string.lock_ignore_today),
-            onClick = onIgnoreToday,
-            style = ZenButtonStyle.SECONDARY,
-            enabled = !uiState.isProcessing
-        )
+        if (showIgnoreToday) {
+            ZenButton(
+                text = stringResource(R.string.lock_ignore_today),
+                onClick = onIgnoreToday,
+                style = ZenButtonStyle.SECONDARY,
+                enabled = !uiState.isProcessing
+            )
+        }
 
         ZenTextButton(
             text = stringResource(R.string.action_exit),

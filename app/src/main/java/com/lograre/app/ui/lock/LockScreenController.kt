@@ -4,12 +4,14 @@ import com.lograre.app.data.repository.AppLimitRepository
 import com.lograre.app.data.security.PinRepository
 import com.lograre.app.domain.clock.DailyResetCoordinator
 import com.lograre.app.domain.clock.DailyResetResult
+import com.lograre.app.domain.model.AppLimitMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 enum class LockScreenStage {
+    PAUSE_WAITING,
     PIN_ENTRY,
     UNLOCKED_OPTIONS,
     PIN_NOT_CONFIGURED
@@ -24,6 +26,7 @@ data class LockScreenUiState(
     val packageName: String,
     val appLabel: String,
     val stage: LockScreenStage,
+    val mode: AppLimitMode = AppLimitMode.PIN,
     val pinInput: String = "",
     val pinError: String? = null,
     val customMinutesInput: String = "",
@@ -37,20 +40,29 @@ class LockScreenController(
     appLabel: String,
     private val pinRepository: PinRepository,
     private val appLimitRepository: AppLimitRepository,
-    private val dailyResetCoordinator: DailyResetCoordinator
+    private val dailyResetCoordinator: DailyResetCoordinator,
+    mode: AppLimitMode = AppLimitMode.PIN
 ) {
     private val _uiState = MutableStateFlow(
         LockScreenUiState(
             packageName = packageName,
             appLabel = appLabel,
-            stage = if (pinRepository.isPinConfigured()) {
-                LockScreenStage.PIN_ENTRY
-            } else {
-                LockScreenStage.PIN_NOT_CONFIGURED
+            mode = mode,
+            stage = when {
+                mode == AppLimitMode.PAUSE_ON_EXPIRY -> LockScreenStage.PAUSE_WAITING
+                pinRepository.isPinConfigured() -> LockScreenStage.PIN_ENTRY
+                else -> LockScreenStage.PIN_NOT_CONFIGURED
             }
         )
     )
     val uiState: StateFlow<LockScreenUiState> = _uiState.asStateFlow()
+
+    fun onPauseCompleted() {
+        _uiState.update { state ->
+            if (state.stage != LockScreenStage.PAUSE_WAITING) return@update state
+            state.copy(stage = LockScreenStage.UNLOCKED_OPTIONS)
+        }
+    }
 
     fun onDigitPressed(digit: Char) {
         if (digit !in '0'..'9') return
@@ -168,7 +180,10 @@ class LockScreenController(
 
     suspend fun ignoreForToday(): Boolean {
         val current = _uiState.value
-        if (current.stage != LockScreenStage.UNLOCKED_OPTIONS || current.isProcessing) {
+        if (current.mode != AppLimitMode.PIN ||
+            current.stage != LockScreenStage.UNLOCKED_OPTIONS ||
+            current.isProcessing
+        ) {
             return false
         }
 
