@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -130,8 +131,10 @@ class LockScreenActivity : ComponentActivity() {
 
     private var blockedPackageState by mutableStateOf<String?>(null)
     private var overlayModeState by mutableStateOf(AppLimitMode.PIN)
+    private var openAttemptCountState by mutableIntStateOf(1)
     private var lockSessionId by mutableIntStateOf(0)
     private var unlockedAndReturning: Boolean = false
+    private var pauseOpenNotified: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -144,6 +147,9 @@ class LockScreenActivity : ComponentActivity() {
         }
         blockedPackageState = initialPackage
         overlayModeState = AppLimitMode.fromStorageValue(intent.getStringExtra(EXTRA_OVERLAY_MODE))
+        openAttemptCountState = intent.getIntExtra(EXTRA_OPEN_ATTEMPT_COUNT, 1).coerceAtLeast(1)
+        unlockedAndReturning = false
+        pauseOpenNotified = false
         lockSessionId += 1
 
         val container = (application as LograreApplication).container
@@ -153,6 +159,7 @@ class LockScreenActivity : ComponentActivity() {
             AppTheme(themeMode = themeMode) {
                 val activePackage = blockedPackageState
                 val activeMode = overlayModeState
+                val activeAttemptCount = openAttemptCountState
                 if (activePackage == null) {
                     LaunchedEffect(Unit) { goToLauncherAndFinish() }
                     return@AppTheme
@@ -166,14 +173,16 @@ class LockScreenActivity : ComponentActivity() {
                         pinRepository = container.pinRepository,
                         appLimitRepository = container.appLimitRepository,
                         dailyResetCoordinator = container.dailyResetCoordinator,
-                        mode = activeMode
+                        mode = activeMode,
+                        openAttemptCount24h = activeAttemptCount
                     )
                 }
                 val pauseDurationMillis = remember(activePackage, activeMode, lockSessionId) {
+                    val durations = container.pausePreferenceRepository.getCurrentSync()
                     when (activeMode) {
-                        AppLimitMode.PAUSE_ON_EXPIRY ->
-                            container.pausePreferenceRepository.getCurrentSync().pauseOnExpirySeconds * 1_000L
-                        else -> null
+                        AppLimitMode.PAUSE_ON_EXPIRY -> durations.pauseOnExpirySeconds * 1_000L
+                        AppLimitMode.PAUSE_ON_OPEN -> durations.pauseOnOpenSeconds * 1_000L
+                        AppLimitMode.PIN -> null
                     }
                 }
                 val uiState by controller.uiState.collectAsState()
@@ -190,9 +199,17 @@ class LockScreenActivity : ComponentActivity() {
                     when (uiState.outcome) {
                         LockScreenOutcome.UnlockedReturnToApp -> {
                             unlockedAndReturning = true
+                            if (activeMode == AppLimitMode.PAUSE_ON_OPEN && !pauseOpenNotified) {
+                                pauseOpenNotified = true
+                                container.foregroundUsageTracker.onPauseOnOpenContinued(activePackage)
+                            }
                             finish()
                         }
                         LockScreenOutcome.ExitToLauncher -> {
+                            if (activeMode == AppLimitMode.PAUSE_ON_OPEN && !pauseOpenNotified) {
+                                pauseOpenNotified = true
+                                container.foregroundUsageTracker.onPauseOnOpenExited(activePackage)
+                            }
                             goToLauncherAndFinish()
                         }
                         null -> Unit
@@ -206,6 +223,11 @@ class LockScreenActivity : ComponentActivity() {
                     requiredBreathCycles = BREATH_CYCLES_BEFORE_KEYPAD,
                     pauseDurationMillis = pauseDurationMillis,
                     onPauseCompleted = controller::onPauseCompleted,
+                    onContinueOpenPause = {
+                        if (controller.onContinueAfterOpenPause()) {
+                            ZenHaptics.confirm(view)
+                        }
+                    },
                     onDigitClick = controller::onDigitPressed,
                     onBackspaceClick = controller::onBackspacePressed,
                     onSubmitPin = {
@@ -258,8 +280,10 @@ class LockScreenActivity : ComponentActivity() {
         val newPackage = intent.getStringExtra(EXTRA_BLOCKED_PACKAGE)?.takeIf { it.isNotBlank() }
         if (newPackage != null) {
             unlockedAndReturning = false
+            pauseOpenNotified = false
             blockedPackageState = newPackage
             overlayModeState = AppLimitMode.fromStorageValue(intent.getStringExtra(EXTRA_OVERLAY_MODE))
+            openAttemptCountState = intent.getIntExtra(EXTRA_OPEN_ATTEMPT_COUNT, 1).coerceAtLeast(1)
             lockSessionId += 1
         }
     }
@@ -267,7 +291,25 @@ class LockScreenActivity : ComponentActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (!unlockedAndReturning) {
+            notifyPauseOpenExitedIfNeeded()
             finish()
+        }
+    }
+
+    override fun onDestroy() {
+        if (!unlockedAndReturning) {
+            notifyPauseOpenExitedIfNeeded()
+        }
+        super.onDestroy()
+    }
+
+    private fun notifyPauseOpenExitedIfNeeded() {
+        if (pauseOpenNotified || overlayModeState != AppLimitMode.PAUSE_ON_OPEN) return
+        val pkg = blockedPackageState ?: return
+        pauseOpenNotified = true
+        val container = (application as? LograreApplication)?.container ?: return
+        container.applicationScope.launch {
+            container.foregroundUsageTracker.onPauseOnOpenExited(pkg)
         }
     }
 
@@ -290,16 +332,19 @@ class LockScreenActivity : ComponentActivity() {
     companion object {
         const val EXTRA_BLOCKED_PACKAGE = "com.lograre.app.EXTRA_BLOCKED_PACKAGE"
         const val EXTRA_OVERLAY_MODE = "com.lograre.app.EXTRA_OVERLAY_MODE"
+        const val EXTRA_OPEN_ATTEMPT_COUNT = "com.lograre.app.EXTRA_OPEN_ATTEMPT_COUNT"
         const val BREATH_CYCLES_BEFORE_KEYPAD: Int = 2
 
         fun createIntent(
             context: Context,
             packageName: String,
-            mode: AppLimitMode = AppLimitMode.PIN
+            mode: AppLimitMode = AppLimitMode.PIN,
+            openAttemptCount24h: Int = 1
         ): Intent =
             Intent(context, LockScreenActivity::class.java).apply {
                 putExtra(EXTRA_BLOCKED_PACKAGE, packageName)
                 putExtra(EXTRA_OVERLAY_MODE, mode.storageValue)
+                putExtra(EXTRA_OPEN_ATTEMPT_COUNT, openAttemptCount24h)
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or
@@ -317,6 +362,7 @@ internal fun LockScreenContent(
     requiredBreathCycles: Int,
     pauseDurationMillis: Long? = null,
     onPauseCompleted: () -> Unit = {},
+    onContinueOpenPause: () -> Unit = {},
     onDigitClick: (Char) -> Unit,
     onBackspaceClick: () -> Unit,
     onSubmitPin: () -> Unit,
@@ -417,6 +463,10 @@ internal fun LockScreenContent(
     )
 
     val circleTalkBackAnnouncement = when {
+        uiState.mode == AppLimitMode.PAUSE_ON_OPEN && uiState.stage == LockScreenStage.PAUSE_WAITING && waitSeconds > 0 ->
+            stringResource(R.string.pause_open_talkback_wait, waitSeconds)
+        uiState.mode == AppLimitMode.PAUSE_ON_OPEN && uiState.stage == LockScreenStage.PAUSE_OPEN_READY ->
+            stringResource(R.string.pause_open_talkback_ready)
         uiState.mode == AppLimitMode.PAUSE_ON_EXPIRY && uiState.stage == LockScreenStage.PAUSE_WAITING && waitSeconds > 0 ->
             stringResource(R.string.pause_expiry_talkback_wait, waitSeconds)
         uiState.mode == AppLimitMode.PAUSE_ON_EXPIRY && uiState.stage == LockScreenStage.UNLOCKED_OPTIONS ->
@@ -477,8 +527,9 @@ internal fun LockScreenContent(
                 verticalArrangement = Arrangement.spacedBy(ZenDimens.Space8)
             ) {
                 val titleText = when (uiState.mode) {
+                    AppLimitMode.PAUSE_ON_OPEN -> stringResource(R.string.pause_open_title, uiState.appLabel)
                     AppLimitMode.PAUSE_ON_EXPIRY -> stringResource(R.string.pause_expiry_title, uiState.appLabel)
-                    else -> stringResource(R.string.lock_title, uiState.appLabel)
+                    AppLimitMode.PIN -> stringResource(R.string.lock_title, uiState.appLabel)
                 }
                 Text(
                     text = titleText,
@@ -486,18 +537,25 @@ internal fun LockScreenContent(
                     color = palette.text,
                     textAlign = TextAlign.Center
                 )
-                val subtitleText = when (uiState.stage) {
-                    LockScreenStage.PAUSE_WAITING ->
+                val subtitleText = when {
+                    uiState.mode == AppLimitMode.PAUSE_ON_OPEN ->
+                        pluralStringResource(
+                            R.plurals.pause_open_attempt_message,
+                            uiState.openAttemptCount24h,
+                            uiState.openAttemptCount24h
+                        )
+                    uiState.stage == LockScreenStage.PAUSE_WAITING ->
                         stringResource(R.string.lock_subtitle)
-                    LockScreenStage.UNLOCKED_OPTIONS ->
+                    uiState.stage == LockScreenStage.UNLOCKED_OPTIONS ->
                         stringResource(R.string.lock_unlocked_subtitle, uiState.appLabel)
-                    LockScreenStage.PIN_NOT_CONFIGURED ->
+                    uiState.stage == LockScreenStage.PIN_NOT_CONFIGURED ->
                         stringResource(R.string.lock_pin_not_configured)
-                    LockScreenStage.PIN_ENTRY -> if (showKeypad) {
+                    uiState.stage == LockScreenStage.PIN_ENTRY -> if (showKeypad) {
                         stringResource(R.string.lock_subtitle_enter_pin)
                     } else {
                         stringResource(R.string.lock_subtitle)
                     }
+                    else -> ""
                 }
                 AnimatedContent(
                     targetState = subtitleText,
@@ -540,6 +598,25 @@ internal fun LockScreenContent(
                     ZenTextButton(
                         text = stringResource(R.string.action_exit),
                         onClick = onExitToLauncher,
+                        color = palette.textSecondary,
+                        modifier = Modifier.semantics { traversalIndex = 3f }
+                    )
+                }
+
+                LockScreenStage.PAUSE_OPEN_READY -> {
+                    Spacer(modifier = Modifier.height(ZenDimens.Space16))
+
+                    ZenButton(
+                        text = stringResource(R.string.action_continue),
+                        onClick = onContinueOpenPause,
+                        style = ZenButtonStyle.PRIMARY,
+                        enabled = !uiState.isProcessing
+                    )
+
+                    ZenTextButton(
+                        text = stringResource(R.string.action_exit),
+                        onClick = onExitToLauncher,
+                        enabled = !uiState.isProcessing,
                         color = palette.textSecondary,
                         modifier = Modifier.semantics { traversalIndex = 3f }
                     )

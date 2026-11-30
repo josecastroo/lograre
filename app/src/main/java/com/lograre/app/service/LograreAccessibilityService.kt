@@ -320,6 +320,11 @@ class LograreAccessibilityService : AccessibilityService() {
                 container.appBlockLauncher.launchBlockScreen(action.packageName)
             is TrackerAction.PauseOnExpiryRequired ->
                 container.appBlockLauncher.launchPauseOnExpiryScreen(action.packageName)
+            is TrackerAction.PauseOnOpenRequired ->
+                container.appBlockLauncher.launchPauseOnOpenScreen(
+                    action.packageName,
+                    action.attemptCount24h
+                )
             is TrackerAction.FiveMinuteWarning ->
                 container.warningNotifier.notifyFiveMinutesRemaining(
                     action.packageName,

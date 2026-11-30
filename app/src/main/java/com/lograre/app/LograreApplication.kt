@@ -8,6 +8,7 @@ import com.lograre.app.data.network.SntpClient
 import com.lograre.app.data.preferences.PausePreferenceRepository
 import com.lograre.app.data.preferences.SharedPrefsPauseStorage
 import com.lograre.app.data.repository.AppLimitRepository
+import com.lograre.app.data.repository.OpenAttemptRepository
 import com.lograre.app.data.repository.TrustedClockStateRepository
 import com.lograre.app.data.security.KeystorePinStorage
 import com.lograre.app.data.security.PinRepository
@@ -21,6 +22,10 @@ import com.lograre.app.domain.tracker.AppBlockLauncher
 import com.lograre.app.domain.tracker.FiveMinuteWarningNotifier
 import com.lograre.app.domain.tracker.ForegroundUsageTracker
 import com.lograre.app.domain.tracker.SystemPackageProvider
+import com.lograre.app.domain.tracker.mode.ModeHandlerRegistry
+import com.lograre.app.domain.tracker.mode.PauseOnExpiryModeHandler
+import com.lograre.app.domain.tracker.mode.PauseOnOpenModeHandler
+import com.lograre.app.domain.tracker.mode.PinModeHandler
 import com.lograre.app.notification.AndroidFiveMinuteWarningNotifier
 import com.lograre.app.service.AndroidSystemPackageProvider
 import com.lograre.app.ui.lock.ActivityAppBlockLauncher
@@ -36,6 +41,7 @@ class LograreContainer(application: Application) {
 
     val database: LograreDatabase = LograreDatabase.create(application)
     val appLimitRepository: AppLimitRepository = AppLimitRepository(database.trackedAppDao())
+    val openAttemptRepository: OpenAttemptRepository = OpenAttemptRepository(database.openAttemptDao())
     val trustedClockStateRepository: TrustedClockStateRepository =
         TrustedClockStateRepository(database.trustedClockDao())
     val pinRepository: PinRepository = PinRepository(KeystorePinStorage(application))
@@ -61,7 +67,14 @@ class LograreContainer(application: Application) {
         deviceClock = deviceClock,
         appLimitRepository = appLimitRepository,
         dailyResetCoordinator = dailyResetCoordinator,
-        protectedPackagesProvider = { systemPackageProvider.getProtectedPackages() }
+        protectedPackagesProvider = { systemPackageProvider.getProtectedPackages() },
+        modeRegistry = ModeHandlerRegistry(
+            listOf(
+                PinModeHandler(),
+                PauseOnExpiryModeHandler(),
+                PauseOnOpenModeHandler(openAttemptRepository)
+            )
+        )
     )
 
     val bootRestoreHandler: BootRestoreHandler = BootRestoreHandler(

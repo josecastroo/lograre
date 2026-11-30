@@ -17,4 +17,14 @@ class ActivityAppBlockLauncher(
         val intent = LockScreenActivity.createIntent(context, packageName, AppLimitMode.PAUSE_ON_EXPIRY)
         context.startActivity(intent)
     }
+
+    override fun launchPauseOnOpenScreen(packageName: String, attemptCount24h: Int) {
+        val intent = LockScreenActivity.createIntent(
+            context = context,
+            packageName = packageName,
+            mode = AppLimitMode.PAUSE_ON_OPEN,
+            openAttemptCount24h = attemptCount24h
+        )
+        context.startActivity(intent)
+    }
 }

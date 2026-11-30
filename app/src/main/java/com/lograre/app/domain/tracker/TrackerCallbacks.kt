@@ -7,6 +7,7 @@ package com.lograre.app.domain.tracker
 interface AppBlockLauncher {
     fun launchBlockScreen(packageName: String)
     fun launchPauseOnExpiryScreen(packageName: String)
+    fun launchPauseOnOpenScreen(packageName: String, attemptCount24h: Int)
 }
 
 /**

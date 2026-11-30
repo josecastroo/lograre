@@ -14,6 +14,14 @@
     <string name="home_summary_available_many">%1$d apps con tiempo disponible hoy</string>
     <string name="home_summary_all_paused">Todas tus apps están bloqueadas por hoy</string>
     <string name="home_summary_empty">Usa tu tiempo con intención.</string>
+    <plurals name="home_summary_pause_open_only">
+        <item quantity="one">1 app con pausa al abrir</item>
+        <item quantity="other">%1$d apps con pausa al abrir</item>
+    </plurals>
+    <plurals name="home_open_attempts_24h">
+        <item quantity="one">1 apertura en 24 h</item>
+        <item quantity="other">%1$d aperturas en 24 h</item>
+    </plurals>
     <string name="home_empty_message">Aún no has elegido ninguna app. Empieza por la que más tiempo te quita.</string>
     <string name="home_add_app">Añadir app</string>
     <string name="home_accessibility_needed_title">Activa el permiso de accesibilidad</string>
@@ -71,11 +79,16 @@
     <string name="theme_mode_light">Claro</string>
     <string name="theme_mode_dark">Oscuro</string>
     <string name="settings_pauses_title">Pausas</string>
+    <string name="settings_pause_open_title">Pausa al abrir</string>
+    <string name="settings_pause_open_desc">Duración de la pausa de respiración antes de abrir la app.</string>
+    <string name="settings_pause_open_range">Mínimo 15 s · Máximo 2 min</string>
     <string name="settings_pause_expiry_title">Pausa al agotar el tiempo</string>
     <string name="settings_pause_expiry_desc">Duración de la pausa de respiración antes de añadir tiempo.</string>
     <string name="settings_pause_expiry_range">Mínimo 1 min · Máximo 10 min</string>
     <string name="settings_pause_decrease_cd">Reducir duración</string>
     <string name="settings_pause_increase_cd">Aumentar duración</string>
+    <string name="pause_preset_15s">15 s</string>
+    <string name="pause_preset_30s">30 s</string>
     <string name="pause_preset_1m">1 min</string>
     <string name="pause_preset_2m">2 min</string>
     <string name="pause_preset_5m">5 min</string>
@@ -88,12 +101,19 @@
     <!-- Pantalla de bloqueo y pausa -->
     <string name="lock_title">Tu tiempo en %1$s terminó por hoy.</string>
     <string name="pause_expiry_title">Tu tiempo en %1$s se acabó.</string>
+    <string name="pause_open_title">Un momento antes de abrir %1$s.</string>
+    <plurals name="pause_open_attempt_message">
+        <item quantity="one">Esta es tu primera apertura en las últimas 24 horas.</item>
+        <item quantity="other">Es tu apertura n.º %1$d en las últimas 24 horas.</item>
+    </plurals>
     <string name="lock_subtitle">Respira un momento.</string>
     <string name="lock_subtitle_enter_pin">Introduce tu PIN</string>
     <string name="lock_talkback_wait">El PIN estará disponible en %1$d segundos</string>
     <string name="lock_talkback_keypad_ready">Teclado disponible. Escribe tu PIN.</string>
     <string name="pause_expiry_talkback_wait">Podrás añadir tiempo en %1$d segundos</string>
     <string name="pause_expiry_talkback_ready">Ya puedes añadir tiempo o salir.</string>
+    <string name="pause_open_talkback_wait">Podrás continuar en %1$d segundos</string>
+    <string name="pause_open_talkback_ready">Ya puedes continuar o salir.</string>
     <string name="pin_incorrect">Ese no es el código. Respira e inténtalo de nuevo.</string>
     <string name="pin_setup_title">Elige un PIN</string>
     <string name="pin_setup_subtitle">Pide a alguien de confianza que lo escriba por ti.</string>

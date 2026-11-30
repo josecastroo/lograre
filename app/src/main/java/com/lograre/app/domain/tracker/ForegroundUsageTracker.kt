@@ -14,6 +14,10 @@ sealed interface TrackerAction {
     data object None : TrackerAction
     data class BlockRequired(val packageName: String) : TrackerAction
     data class PauseOnExpiryRequired(val packageName: String) : TrackerAction
+    data class PauseOnOpenRequired(
+        val packageName: String,
+        val attemptCount24h: Int
+    ) : TrackerAction
     data class FiveMinuteWarning(
         val packageName: String,
         val remainingMillis: Long
@@ -63,13 +67,19 @@ class ForegroundUsageTracker(
         }
 
         val resetResult = dailyResetCoordinator.checkAndPerformDailyReset()
-        val currentDayId = currentDayIdFrom(resetResult)
+        val (currentDayId, nowTrustedUtc) = dayIdAndUtcFrom(resetResult)
 
         val app = appLimitRepository.getApp(packageName)
             ?: return@withLock TrackerAction.None
 
         val handler = modeRegistry.handlerFor(app.mode)
-        val result = handler.onAppEntered(app, currentDayId, nowElapsed, appLimitRepository)
+        val result = handler.onAppEntered(
+            app = app,
+            dayId = currentDayId,
+            nowElapsedMillis = nowElapsed,
+            nowTrustedUtcMillis = nowTrustedUtc,
+            repository = appLimitRepository
+        )
         activeSession = if (result.keepSessionActive) {
             ActiveForegroundSession(
                 packageName = packageName,
@@ -80,6 +90,15 @@ class ForegroundUsageTracker(
             null
         }
         result.action
+    }
+
+    suspend fun onPauseOnOpenContinued(packageName: String) = mutex.withLock {
+        modeRegistry.pauseOnOpenHandler()
+            ?.onContinuedFromPause(packageName, deviceClock.elapsedRealtimeMillis())
+    }
+
+    suspend fun onPauseOnOpenExited(packageName: String) = mutex.withLock {
+        modeRegistry.pauseOnOpenHandler()?.onExitedFromPause(packageName)
     }
 
     suspend fun tick(): TrackerAction = mutex.withLock {
@@ -112,7 +131,7 @@ class ForegroundUsageTracker(
         val deltaMillis = (nowElapsed - session.lastTickElapsedMillis).coerceAtLeast(0L)
 
         val resetResult = dailyResetCoordinator.checkAndPerformDailyReset()
-        val currentDayId = currentDayIdFrom(resetResult)
+        val (currentDayId, nowTrustedUtc) = dayIdAndUtcFrom(resetResult)
 
         if (resetResult is DailyResetResult.ResetPerformed) {
             val freshApp = appLimitRepository.getApp(session.packageName)
@@ -120,8 +139,22 @@ class ForegroundUsageTracker(
                 activeSession = null
                 return TrackerAction.None
             }
+            if (!freshApp.mode.hasDailyLimit) {
+                activeSession = if (!endSession) {
+                    session.copy(mode = freshApp.mode, lastTickElapsedMillis = nowElapsed)
+                } else {
+                    null
+                }
+                return TrackerAction.None
+            }
             val handler = modeRegistry.handlerFor(freshApp.mode)
-            val reEntry = handler.onAppEntered(freshApp, currentDayId, nowElapsed, appLimitRepository)
+            val reEntry = handler.onAppEntered(
+                app = freshApp,
+                dayId = currentDayId,
+                nowElapsedMillis = nowElapsed,
+                nowTrustedUtcMillis = nowTrustedUtc,
+                repository = appLimitRepository
+            )
             activeSession = if (!endSession && reEntry.keepSessionActive) {
                 session.copy(mode = freshApp.mode, lastTickElapsedMillis = nowElapsed)
             } else {
@@ -146,9 +179,9 @@ class ForegroundUsageTracker(
         return result.action
     }
 
-    private fun currentDayIdFrom(result: DailyResetResult): Long = when (result) {
-        is DailyResetResult.ResetPerformed -> result.newDayId
-        is DailyResetResult.NoResetNeeded -> result.currentDayId
+    private fun dayIdAndUtcFrom(result: DailyResetResult): Pair<Long, Long> = when (result) {
+        is DailyResetResult.ResetPerformed -> result.newDayId to result.snapshot.utcMillis
+        is DailyResetResult.NoResetNeeded -> result.currentDayId to result.snapshot.utcMillis
     }
 
     companion object {

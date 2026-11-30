@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.update
 
 enum class LockScreenStage {
     PAUSE_WAITING,
+    PAUSE_OPEN_READY,
     PIN_ENTRY,
     UNLOCKED_OPTIONS,
     PIN_NOT_CONFIGURED
@@ -27,6 +28,7 @@ data class LockScreenUiState(
     val appLabel: String,
     val stage: LockScreenStage,
     val mode: AppLimitMode = AppLimitMode.PIN,
+    val openAttemptCount24h: Int = 1,
     val pinInput: String = "",
     val pinError: String? = null,
     val customMinutesInput: String = "",
@@ -41,15 +43,18 @@ class LockScreenController(
     private val pinRepository: PinRepository,
     private val appLimitRepository: AppLimitRepository,
     private val dailyResetCoordinator: DailyResetCoordinator,
-    mode: AppLimitMode = AppLimitMode.PIN
+    mode: AppLimitMode = AppLimitMode.PIN,
+    openAttemptCount24h: Int = 1
 ) {
     private val _uiState = MutableStateFlow(
         LockScreenUiState(
             packageName = packageName,
             appLabel = appLabel,
             mode = mode,
+            openAttemptCount24h = openAttemptCount24h.coerceAtLeast(1),
             stage = when {
-                mode == AppLimitMode.PAUSE_ON_EXPIRY -> LockScreenStage.PAUSE_WAITING
+                mode == AppLimitMode.PAUSE_ON_EXPIRY || mode == AppLimitMode.PAUSE_ON_OPEN ->
+                    LockScreenStage.PAUSE_WAITING
                 pinRepository.isPinConfigured() -> LockScreenStage.PIN_ENTRY
                 else -> LockScreenStage.PIN_NOT_CONFIGURED
             }
@@ -60,8 +65,25 @@ class LockScreenController(
     fun onPauseCompleted() {
         _uiState.update { state ->
             if (state.stage != LockScreenStage.PAUSE_WAITING) return@update state
-            state.copy(stage = LockScreenStage.UNLOCKED_OPTIONS)
+            val nextStage = when (state.mode) {
+                AppLimitMode.PAUSE_ON_OPEN -> LockScreenStage.PAUSE_OPEN_READY
+                AppLimitMode.PAUSE_ON_EXPIRY -> LockScreenStage.UNLOCKED_OPTIONS
+                AppLimitMode.PIN -> state.stage
+            }
+            state.copy(stage = nextStage)
         }
+    }
+
+    fun onContinueAfterOpenPause(): Boolean {
+        val current = _uiState.value
+        if (current.mode != AppLimitMode.PAUSE_ON_OPEN ||
+            current.stage != LockScreenStage.PAUSE_OPEN_READY ||
+            current.isProcessing
+        ) {
+            return false
+        }
+        _uiState.update { it.copy(outcome = LockScreenOutcome.UnlockedReturnToApp) }
+        return true
     }
 
     fun onDigitPressed(digit: Char) {
