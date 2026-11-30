@@ -13,27 +13,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import com.lograre.app.R
 import com.lograre.app.data.preferences.PauseDurations
 import com.lograre.app.ui.components.GlassCard
@@ -95,7 +87,6 @@ fun SettingsScreen(
                 )
             }
 
-            // Apariencia
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(ZenDimens.Space16)) {
                     Text(
@@ -154,7 +145,6 @@ fun SettingsScreen(
                 }
             }
 
-            // Pausas
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(ZenDimens.Space16)) {
                     Text(
@@ -166,11 +156,7 @@ fun SettingsScreen(
                     PauseDurationControl(
                         title = stringResource(R.string.settings_pause_open_title),
                         description = stringResource(R.string.settings_pause_open_desc),
-                        rangeHint = stringResource(R.string.settings_pause_open_range),
                         currentSeconds = pauseDurations.pauseOnOpenSeconds,
-                        minSeconds = PauseDurations.MIN_PAUSE_ON_OPEN_SECONDS,
-                        maxSeconds = PauseDurations.MAX_PAUSE_ON_OPEN_SECONDS,
-                        stepSeconds = PAUSE_OPEN_STEP_SECONDS,
                         presets = listOf(
                             15 to R.string.pause_preset_15s,
                             30 to R.string.pause_preset_30s,
@@ -185,11 +171,7 @@ fun SettingsScreen(
                     PauseDurationControl(
                         title = stringResource(R.string.settings_pause_expiry_title),
                         description = stringResource(R.string.settings_pause_expiry_desc),
-                        rangeHint = stringResource(R.string.settings_pause_expiry_range),
                         currentSeconds = pauseDurations.pauseOnExpirySeconds,
-                        minSeconds = PauseDurations.MIN_PAUSE_ON_EXPIRY_SECONDS,
-                        maxSeconds = PauseDurations.MAX_PAUSE_ON_EXPIRY_SECONDS,
-                        stepSeconds = PAUSE_EXPIRY_STEP_SECONDS,
                         presets = listOf(
                             60 to R.string.pause_preset_1m,
                             120 to R.string.pause_preset_2m,
@@ -201,7 +183,6 @@ fun SettingsScreen(
                 }
             }
 
-            // Opciones (Permisos + Cambiar PIN condicional)
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(ZenDimens.Space12)) {
                     Text(
@@ -234,18 +215,12 @@ fun SettingsScreen(
 private fun PauseDurationControl(
     title: String,
     description: String,
-    rangeHint: String,
     currentSeconds: Int,
-    minSeconds: Int,
-    maxSeconds: Int,
-    stepSeconds: Int,
     presets: List<Pair<Int, Int>>,
     onSecondsChanged: (Int) -> Unit
 ) {
     val palette = LocalZenPalette.current
     val typo = LocalZenTypography.current
-    val canDecrease = currentSeconds > minSeconds
-    val canIncrease = currentSeconds < maxSeconds
 
     Column(verticalArrangement = Arrangement.spacedBy(ZenDimens.Space12)) {
         Column(verticalArrangement = Arrangement.spacedBy(ZenDimens.Space4)) {
@@ -258,34 +233,6 @@ private fun PauseDurationControl(
                 text = description,
                 style = typo.label,
                 color = palette.textSecondary
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            StepperCircleButton(
-                symbol = "−",
-                contentDescription = stringResource(R.string.settings_pause_decrease_cd),
-                enabled = canDecrease,
-                onClick = { onSecondsChanged((currentSeconds - stepSeconds).coerceAtLeast(minSeconds)) }
-            )
-
-            Text(
-                text = DurationFormatter.formatMillis(currentSeconds * 1_000L),
-                style = typo.title,
-                color = palette.text,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f)
-            )
-
-            StepperCircleButton(
-                symbol = "+",
-                contentDescription = stringResource(R.string.settings_pause_increase_cd),
-                enabled = canIncrease,
-                onClick = { onSecondsChanged((currentSeconds + stepSeconds).coerceAtMost(maxSeconds)) }
             )
         }
 
@@ -302,47 +249,6 @@ private fun PauseDurationControl(
                 )
             }
         }
-
-        Text(
-            text = rangeHint,
-            style = typo.label,
-            color = palette.textSecondary
-        )
-    }
-}
-
-@Composable
-private fun StepperCircleButton(
-    symbol: String,
-    contentDescription: String,
-    enabled: Boolean,
-    onClick: () -> Unit
-) {
-    val palette = LocalZenPalette.current
-    val typo = LocalZenTypography.current
-
-    Box(
-        modifier = Modifier
-            .size(ZenDimens.MinTouchTarget)
-            .alpha(if (enabled) 1f else 0.4f)
-            .clip(CircleShape)
-            .background(palette.surface, CircleShape)
-            .border(ZenDimens.BorderWidth, palette.border, CircleShape)
-            .semantics { this.contentDescription = contentDescription }
-            .waterRipple(
-                enabled = enabled,
-                onClickLabel = contentDescription,
-                role = Role.Button,
-                onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = symbol,
-            style = typo.title,
-            color = palette.text,
-            modifier = Modifier.clearAndSetSemantics {}
-        )
     }
 }
 
@@ -388,9 +294,6 @@ private fun SettingsActionRow(
     }
 }
 
-private const val PAUSE_OPEN_STEP_SECONDS = 15
-private const val PAUSE_EXPIRY_STEP_SECONDS = 30
-
 @Preview(name = "Ajustes — Claro", showBackground = true, widthDp = 380, heightDp = 760)
 @Composable
 private fun SettingsScreenLightPreview() {
@@ -416,7 +319,7 @@ private fun SettingsScreenDarkPreview() {
     AppTheme(themeMode = ThemeMode.DARK) {
         SettingsScreen(
             currentThemeMode = ThemeMode.DARK,
-            pauseDurations = PauseDurations(pauseOnExpirySeconds = 180, pauseOnOpenSeconds = 30),
+            pauseDurations = PauseDurations(pauseOnExpirySeconds = 120, pauseOnOpenSeconds = 30),
             accessibilityEnabled = true,
             isPinConfigured = true,
             onSelectThemeMode = {},

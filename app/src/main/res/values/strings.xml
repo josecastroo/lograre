@@ -81,13 +81,9 @@
     <string name="theme_mode_dark">Oscuro</string>
     <string name="settings_pauses_title">Pausas</string>
     <string name="settings_pause_open_title">Pausa al abrir</string>
-    <string name="settings_pause_open_desc">Duración de la pausa de respiración antes de abrir la app.</string>
-    <string name="settings_pause_open_range">Mínimo 15 s · Máximo 2 min</string>
+    <string name="settings_pause_open_desc">Duración de la pausa antes de abrir la app.</string>
     <string name="settings_pause_expiry_title">Pausa al agotar el tiempo</string>
-    <string name="settings_pause_expiry_desc">Duración de la pausa de respiración antes de añadir tiempo.</string>
-    <string name="settings_pause_expiry_range">Mínimo 1 min · Máximo 10 min</string>
-    <string name="settings_pause_decrease_cd">Reducir duración</string>
-    <string name="settings_pause_increase_cd">Aumentar duración</string>
+    <string name="settings_pause_expiry_desc">Duración de la pausa antes de añadir tiempo.</string>
     <string name="pause_preset_15s">15 s</string>
     <string name="pause_preset_30s">30 s</string>
     <string name="pause_preset_1m">1 min</string>
