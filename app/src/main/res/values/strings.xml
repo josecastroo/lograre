@@ -69,9 +69,9 @@
     <string name="mode_pin_title">Con PIN</string>
     <string name="mode_pin_desc">Cuando se acaba tu tiempo, la app se bloquea hasta que introduces tu PIN.</string>
     <string name="mode_pause_on_expiry_title">Pausa al agotar el tiempo</string>
-    <string name="mode_pause_on_expiry_desc">Cuando se acaba tu tiempo, una pausa de respiración y tú decides cuánto añadir.</string>
+    <string name="mode_pause_on_expiry_desc">Cuando se acaba tu tiempo, haces una pausa y tú decides cuánto añadir.</string>
     <string name="mode_pause_on_open_title">Pausa al abrir</string>
-    <string name="mode_pause_on_open_desc">Una pausa de respiración cada vez que abres la app. Sin límite de tiempo.</string>
+    <string name="mode_pause_on_open_desc">Una pausa cada vez que abres la app. Sin límite de tiempo.</string>
 
     <!-- Ajustes -->
     <string name="settings_title">Ajustes</string>
