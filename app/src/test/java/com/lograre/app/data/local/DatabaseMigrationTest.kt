@@ -35,6 +35,34 @@ class DatabaseMigrationTest {
     }
 
     @Test
+    fun `MIGRATION_2_3 targets version 2 to 3 and creates open_attempts table and index`() {
+        val executedSql = mutableListOf<String>()
+        val dbProxy = Proxy.newProxyInstance(
+            SupportSQLiteDatabase::class.java.classLoader,
+            arrayOf(SupportSQLiteDatabase::class.java)
+        ) { _, method, args ->
+            if (method.name == "execSQL" && args != null && args.isNotEmpty()) {
+                executedSql.add(args[0] as String)
+            }
+            null
+        } as SupportSQLiteDatabase
+
+        assertEquals(2, LograreDatabase.MIGRATION_2_3.startVersion)
+        assertEquals(3, LograreDatabase.MIGRATION_2_3.endVersion)
+
+        LograreDatabase.MIGRATION_2_3.migrate(dbProxy)
+
+        assertEquals(
+            listOf(
+                LograreDatabase.MIGRATION_2_3_CREATE_TABLE_SQL,
+                LograreDatabase.MIGRATION_2_3_CREATE_INDEX_SQL
+            ),
+            executedSql
+        )
+        assertTrue(LograreDatabase.MIGRATION_2_3_CREATE_TABLE_SQL.contains("open_attempts"))
+    }
+
+    @Test
     fun `legacy rows and unknown storage values default safely to PIN mode`() {
         val entity = TrackedAppEntity(
             packageName = "com.instagram.android",

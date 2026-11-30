@@ -65,14 +65,16 @@ class LockScreenControllerTest {
         fun createController(
             packageName: String = "com.instagram.android",
             appLabel: String = "Instagram",
-            mode: AppLimitMode = AppLimitMode.PIN
+            mode: AppLimitMode = AppLimitMode.PIN,
+            openAttemptCount24h: Int = 1
         ): LockScreenController = LockScreenController(
             packageName = packageName,
             appLabel = appLabel,
             pinRepository = pinRepo,
             appLimitRepository = appRepo,
             dailyResetCoordinator = dailyResetCoordinator,
-            mode = mode
+            mode = mode,
+            openAttemptCount24h = openAttemptCount24h
         )
     }
 
@@ -210,5 +212,29 @@ class LockScreenControllerTest {
         assertTrue(controller.grantExtraMinutes(15))
         assertEquals(LockScreenOutcome.UnlockedReturnToApp, controller.uiState.value.outcome)
         assertEquals(15 * 60_000L, h.appRepo.getApp(pkg)!!.extraMillisToday)
+    }
+
+    @Test
+    fun `PAUSE_ON_OPEN waits without PIN, enables Continue on completion, and supports Exit anytime`() {
+        val h = Harness(configurePin = null)
+        val controller = h.createController(
+            packageName = "com.instagram.android",
+            appLabel = "Instagram",
+            mode = AppLimitMode.PAUSE_ON_OPEN,
+            openAttemptCount24h = 3
+        )
+
+        assertEquals(LockScreenStage.PAUSE_WAITING, controller.uiState.value.stage)
+        assertEquals(3, controller.uiState.value.openAttemptCount24h)
+        assertFalse(controller.onContinueAfterOpenPause())
+
+        controller.onPauseCompleted()
+        assertEquals(LockScreenStage.PAUSE_OPEN_READY, controller.uiState.value.stage)
+        assertTrue(controller.onContinueAfterOpenPause())
+        assertEquals(LockScreenOutcome.UnlockedReturnToApp, controller.uiState.value.outcome)
+
+        val exitController = h.createController(mode = AppLimitMode.PAUSE_ON_OPEN, openAttemptCount24h = 1)
+        exitController.onExitRequested()
+        assertEquals(LockScreenOutcome.ExitToLauncher, exitController.uiState.value.outcome)
     }
 }

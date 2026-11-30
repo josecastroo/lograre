@@ -93,7 +93,7 @@ class MainScreenControllerTest {
         assertEquals(MainDestination.HOME, h.controller.uiState.value.destination)
         assertFalse(h.controller.uiState.value.isPinConfigured)
         assertEquals(
-            listOf(AppLimitMode.PAUSE_ON_EXPIRY, AppLimitMode.PIN),
+            listOf(AppLimitMode.PAUSE_ON_OPEN, AppLimitMode.PAUSE_ON_EXPIRY, AppLimitMode.PIN),
             h.controller.uiState.value.availableModes
         )
 
@@ -366,5 +366,48 @@ class MainScreenControllerTest {
 
         h.controller.navigateHome()
         assertEquals(MainDestination.HOME, h.controller.uiState.value.destination)
+    }
+
+    @Test
+    fun `PAUSE_ON_OPEN skips limit dialog on add, prompts for limit when switching to expiry, and PIN to PAUSE_ON_OPEN requires PIN`() = runTest {
+        val h = Harness(initialPin = null)
+        val tiktok = InstalledAppInfo("com.zhiliaoapp.musically", "TikTok")
+
+        h.controller.openAppPicker()
+        h.controller.openModeSelectorForNewApp(tiktok)
+        h.controller.selectModeOption(AppLimitMode.PAUSE_ON_OPEN)
+        assertTrue(h.controller.confirmSelectedMode())
+
+        // No limit dialog, no PIN required
+        assertNull(h.controller.uiState.value.limitEditor)
+        assertEquals(MainDestination.HOME, h.controller.uiState.value.destination)
+        assertFalse(h.pinRepo.isPinConfigured())
+        val saved = h.appRepo.getApp(tiktok.packageName)!!
+        assertEquals(AppLimitMode.PAUSE_ON_OPEN, saved.mode)
+
+        // Switching PAUSE_ON_OPEN -> PAUSE_ON_EXPIRY asks for a daily limit
+        h.controller.openModeSelectorForExistingApp(saved)
+        h.controller.selectModeOption(AppLimitMode.PAUSE_ON_EXPIRY)
+        assertTrue(h.controller.confirmSelectedMode())
+        assertNotNull(h.controller.uiState.value.limitEditor)
+        h.controller.selectLimitPreset(30)
+        assertTrue(h.controller.confirmLimitEditor())
+        assertEquals(AppLimitMode.PAUSE_ON_EXPIRY, h.appRepo.getApp(tiktok.packageName)!!.mode)
+        assertEquals(30, h.appRepo.getApp(tiktok.packageName)!!.dailyLimitMinutes)
+
+        // PIN -> PAUSE_ON_OPEN requires PIN
+        val hPin = Harness(initialPin = "7777")
+        val dayId = hPin.trustedClock.now().dayId
+        hPin.appRepo.addOrUpdateApp(tiktok.packageName, 20, dayId, hPin.startUtc, mode = AppLimitMode.PIN)
+        val pinApp = hPin.appRepo.getApp(tiktok.packageName)!!
+
+        hPin.controller.openModeSelectorForExistingApp(pinApp)
+        hPin.controller.selectModeOption(AppLimitMode.PAUSE_ON_OPEN)
+        assertTrue(hPin.controller.confirmSelectedMode())
+        assertTrue(hPin.controller.uiState.value.pendingProtectedAction is PendingProtectedAction.UpdateApp)
+
+        hPin.typePin("7777")
+        assertTrue(hPin.controller.submitProtectedActionPin())
+        assertEquals(AppLimitMode.PAUSE_ON_OPEN, hPin.appRepo.getApp(tiktok.packageName)!!.mode)
     }
 }
