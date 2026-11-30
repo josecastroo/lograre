@@ -92,7 +92,10 @@ class MainScreenControllerTest {
         val h = Harness(initialPin = null)
         assertEquals(MainDestination.HOME, h.controller.uiState.value.destination)
         assertFalse(h.controller.uiState.value.isPinConfigured)
-        assertEquals(listOf(AppLimitMode.PIN), h.controller.uiState.value.availableModes)
+        assertEquals(
+            listOf(AppLimitMode.PAUSE_ON_EXPIRY, AppLimitMode.PIN),
+            h.controller.uiState.value.availableModes
+        )
 
         h.controller.openChangePin()
         assertEquals(MainDestination.HOME, h.controller.uiState.value.destination)
@@ -281,5 +284,87 @@ class MainScreenControllerTest {
         assertEquals("45s", DurationFormatter.formatMillis(45_000L))
         assertEquals("2 min", DurationFormatter.formatMillis(120_000L))
         assertEquals("2m 5s", DurationFormatter.formatMillis(125_000L))
+    }
+
+    @Test
+    fun `PAUSE_ON_EXPIRY app can be added, edited up or down, and removed without PIN`() = runTest {
+        val h = Harness(initialPin = null)
+        val instagram = InstalledAppInfo("com.instagram.android", "Instagram")
+
+        h.controller.openAppPicker()
+        h.controller.openModeSelectorForNewApp(instagram)
+        h.controller.selectModeOption(AppLimitMode.PAUSE_ON_EXPIRY)
+        assertTrue(h.controller.confirmSelectedMode())
+
+        h.controller.selectLimitPreset(15)
+        assertTrue(h.controller.confirmLimitEditor())
+        assertEquals(MainDestination.HOME, h.controller.uiState.value.destination)
+        assertFalse(h.pinRepo.isPinConfigured())
+
+        val saved = h.appRepo.getApp(instagram.packageName)!!
+        assertEquals(AppLimitMode.PAUSE_ON_EXPIRY, saved.mode)
+        assertEquals(15, saved.dailyLimitMinutes)
+
+        // Increasing limit in pause mode does not ask for PIN
+        h.controller.openEditAppLimitDialog(saved)
+        h.controller.selectLimitPreset(60)
+        assertFalse(h.controller.uiState.value.limitEditor!!.requiresPinOnConfirm)
+        assertTrue(h.controller.confirmLimitEditor())
+        assertNull(h.controller.uiState.value.pendingProtectedAction)
+        assertEquals(60, h.appRepo.getApp(instagram.packageName)!!.dailyLimitMinutes)
+
+        // Removing pause app does not ask for PIN
+        val updated = h.appRepo.getApp(instagram.packageName)!!
+        assertTrue(h.controller.requestRemoveApp(updated))
+        assertNull(h.appRepo.getApp(instagram.packageName))
+    }
+
+    @Test
+    fun `switching from PIN to PAUSE_ON_EXPIRY requires PIN and keeps daily limit while reverse is free`() = runTest {
+        val h = Harness(initialPin = "2468")
+        val dayId = h.trustedClock.now().dayId
+        val pkg = "com.google.android.youtube"
+        h.appRepo.addOrUpdateApp(pkg, dailyLimitMinutes = 30, currentDayId = dayId, nowMillis = h.startUtc, mode = AppLimitMode.PIN)
+
+        val pinApp = h.appRepo.getApp(pkg)!!
+        h.controller.openModeSelectorForExistingApp(pinApp)
+        h.controller.selectModeOption(AppLimitMode.PAUSE_ON_EXPIRY)
+        assertTrue(h.controller.confirmSelectedMode())
+        assertTrue(h.controller.uiState.value.pendingProtectedAction is PendingProtectedAction.UpdateApp)
+
+        h.typePin("2468")
+        assertTrue(h.controller.submitProtectedActionPin())
+        val switchedToPause = h.appRepo.getApp(pkg)!!
+        assertEquals(AppLimitMode.PAUSE_ON_EXPIRY, switchedToPause.mode)
+        assertEquals(30, switchedToPause.dailyLimitMinutes)
+
+        // Switching back PAUSE_ON_EXPIRY -> PIN is free and keeps limit
+        h.controller.openModeSelectorForExistingApp(switchedToPause)
+        h.controller.selectModeOption(AppLimitMode.PIN)
+        assertTrue(h.controller.confirmSelectedMode())
+        assertNull(h.controller.uiState.value.pendingProtectedAction)
+        val backToPin = h.appRepo.getApp(pkg)!!
+        assertEquals(AppLimitMode.PIN, backToPin.mode)
+        assertEquals(30, backToPin.dailyLimitMinutes)
+    }
+
+    @Test
+    fun `settings navigation returns to SETTINGS from subscreens opened inside Settings`() {
+        val h = Harness(initialPin = "1234")
+        h.controller.openSettings()
+        assertEquals(MainDestination.SETTINGS, h.controller.uiState.value.destination)
+
+        h.controller.openPermissionsGuide(fromSettings = true)
+        assertEquals(MainDestination.PERMISSIONS_GUIDE, h.controller.uiState.value.destination)
+        h.controller.navigateBackFromSettingsSubScreen()
+        assertEquals(MainDestination.SETTINGS, h.controller.uiState.value.destination)
+
+        h.controller.openChangePin(fromSettings = true)
+        assertEquals(MainDestination.CHANGE_PIN, h.controller.uiState.value.destination)
+        h.controller.navigateBackFromSettingsSubScreen()
+        assertEquals(MainDestination.SETTINGS, h.controller.uiState.value.destination)
+
+        h.controller.navigateHome()
+        assertEquals(MainDestination.HOME, h.controller.uiState.value.destination)
     }
 }

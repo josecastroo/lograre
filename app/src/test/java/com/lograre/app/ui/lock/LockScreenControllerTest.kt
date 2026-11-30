@@ -11,6 +11,7 @@ import com.lograre.app.domain.clock.FakeNtpTimeProvider
 import com.lograre.app.domain.clock.InMemoryTrackedAppDao
 import com.lograre.app.domain.clock.InMemoryTrustedClockDao
 import com.lograre.app.domain.clock.TrustedClock
+import com.lograre.app.domain.model.AppLimitMode
 import com.lograre.app.domain.model.AppLimitStatus
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -63,13 +64,15 @@ class LockScreenControllerTest {
 
         fun createController(
             packageName: String = "com.instagram.android",
-            appLabel: String = "Instagram"
+            appLabel: String = "Instagram",
+            mode: AppLimitMode = AppLimitMode.PIN
         ): LockScreenController = LockScreenController(
             packageName = packageName,
             appLabel = appLabel,
             pinRepository = pinRepo,
             appLimitRepository = appRepo,
-            dailyResetCoordinator = dailyResetCoordinator
+            dailyResetCoordinator = dailyResetCoordinator,
+            mode = mode
         )
     }
 
@@ -177,5 +180,35 @@ class LockScreenControllerTest {
 
         controller.onExitRequested()
         assertEquals(LockScreenOutcome.ExitToLauncher, controller.uiState.value.outcome)
+    }
+
+    @Test
+    fun `PAUSE_ON_EXPIRY starts waiting without PIN, unlocks add-time on completion, and forbids ignore today`() = runTest {
+        val h = Harness(configurePin = null)
+        val dayId = h.trustedClock.now().dayId
+        val pkg = "com.instagram.android"
+        h.appRepo.addOrUpdateApp(
+            packageName = pkg,
+            dailyLimitMinutes = 10,
+            currentDayId = dayId,
+            nowMillis = h.startUtc,
+            mode = AppLimitMode.PAUSE_ON_EXPIRY
+        )
+        h.appRepo.addUsageMillis(pkg, 10 * 60_000L, dayId)
+
+        val controller = h.createController(pkg, "Instagram", mode = AppLimitMode.PAUSE_ON_EXPIRY)
+        assertEquals(LockScreenStage.PAUSE_WAITING, controller.uiState.value.stage)
+        assertFalse(controller.grantExtraMinutes(5))
+
+        controller.onPauseCompleted()
+        assertEquals(LockScreenStage.UNLOCKED_OPTIONS, controller.uiState.value.stage)
+
+        // Ignore today is disallowed in PAUSE_ON_EXPIRY mode
+        assertFalse(controller.ignoreForToday())
+        assertFalse(h.appRepo.getApp(pkg)!!.ignoredToday)
+
+        assertTrue(controller.grantExtraMinutes(15))
+        assertEquals(LockScreenOutcome.UnlockedReturnToApp, controller.uiState.value.outcome)
+        assertEquals(15 * 60_000L, h.appRepo.getApp(pkg)!!.extraMillisToday)
     }
 }
