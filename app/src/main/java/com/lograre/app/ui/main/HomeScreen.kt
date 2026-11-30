@@ -58,6 +58,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.lograre.app.R
+import com.lograre.app.domain.model.AppLimitMode
 import com.lograre.app.domain.model.AppLimitStatus
 import com.lograre.app.domain.model.TrackedApp
 import com.lograre.app.service.AppPermissionsStatus
@@ -84,21 +85,18 @@ import kotlin.math.ceil
 @Composable
 fun HomeScreen(
     uiState: MainUiState,
-    currentThemeMode: ThemeMode,
-    onSelectThemeMode: (ThemeMode) -> Unit,
     onAddAppClick: () -> Unit,
     onEditAppClick: (TrackedApp) -> Unit,
     onChangeModeClick: (TrackedApp) -> Unit,
     onRemoveAppClick: (TrackedApp) -> Unit,
+    onOpenSettingsClick: () -> Unit,
     onOpenPermissionsClick: () -> Unit,
-    onOpenChangePinClick: () -> Unit,
     onDismissStatusMessage: () -> Unit
 ) {
     val palette = LocalZenPalette.current
     val typo = LocalZenTypography.current
     val animationsEnabled = rememberAnimationsEnabled()
 
-    var showAppearanceSheet by remember { mutableStateOf(false) }
     var selectedAppForActions by remember { mutableStateOf<TrackedApp?>(null) }
     var displayedStatusMessage by remember { mutableStateOf("") }
 
@@ -136,7 +134,7 @@ fun HomeScreen(
                         greeting = stringResource(greetingResId),
                         summary = buildSummaryText(uiState.trackedApps),
                         accessibilityEnabled = uiState.permissionsStatus.accessibilityEnabled,
-                        onOpenAppearanceClick = { showAppearanceSheet = true }
+                        onOpenSettingsClick = onOpenSettingsClick
                     )
                     Spacer(modifier = Modifier.height(ZenDimens.Space8))
                 }
@@ -213,18 +211,6 @@ fun HomeScreen(
         }
     }
 
-    if (showAppearanceSheet) {
-        AppearanceBottomSheet(
-            currentThemeMode = currentThemeMode,
-            accessibilityEnabled = uiState.permissionsStatus.accessibilityEnabled,
-            isPinConfigured = uiState.isPinConfigured,
-            onSelectThemeMode = onSelectThemeMode,
-            onOpenPermissionsClick = onOpenPermissionsClick,
-            onOpenChangePinClick = onOpenChangePinClick,
-            onDismiss = { showAppearanceSheet = false }
-        )
-    }
-
     val appForSheet = selectedAppForActions
     if (appForSheet != null) {
         val label = uiState.appLabelsByPackage[appForSheet.packageName] ?: appForSheet.packageName
@@ -264,7 +250,7 @@ private fun HomeHeader(
     greeting: String,
     summary: String,
     accessibilityEnabled: Boolean,
-    onOpenAppearanceClick: () -> Unit
+    onOpenSettingsClick: () -> Unit
 ) {
     val palette = LocalZenPalette.current
     val typo = LocalZenTypography.current
@@ -291,7 +277,7 @@ private fun HomeHeader(
                     .waterRipple(
                         onClickLabel = stringResource(R.string.home_settings_cd),
                         role = Role.Button,
-                        onClick = onOpenAppearanceClick
+                        onClick = onOpenSettingsClick
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -390,7 +376,11 @@ private fun TrackedAppZenCard(
     val totalEffectiveMinutes = (app.effectiveLimitMillis / TrackedApp.MILLIS_PER_MINUTE).toInt()
     val remainingMinutes = ceil(app.remainingMillis / TrackedApp.MILLIS_PER_MINUTE.toDouble()).toInt()
     val waterDescription = when (app.status) {
-        AppLimitStatus.BLOCKED -> stringResource(R.string.water_cd_paused, appLabel)
+        AppLimitStatus.BLOCKED -> if (app.mode == AppLimitMode.PAUSE_ON_EXPIRY) {
+            stringResource(R.string.water_cd_time_up, appLabel)
+        } else {
+            stringResource(R.string.water_cd_paused, appLabel)
+        }
         AppLimitStatus.IGNORED_TODAY -> stringResource(R.string.water_cd_free_today, appLabel)
         AppLimitStatus.ACTIVE -> stringResource(
             R.string.water_cd_remaining,
@@ -440,7 +430,11 @@ private fun TrackedAppZenCard(
 
                 val modeLabel = stringResource(modeTitleRes(app.mode))
                 val statusLabel = when (app.status) {
-                    AppLimitStatus.BLOCKED -> stringResource(R.string.status_paused)
+                    AppLimitStatus.BLOCKED -> if (app.mode == AppLimitMode.PAUSE_ON_EXPIRY) {
+                        stringResource(R.string.status_time_up)
+                    } else {
+                        stringResource(R.string.status_paused)
+                    }
                     AppLimitStatus.IGNORED_TODAY -> stringResource(R.string.status_free_today)
                     AppLimitStatus.ACTIVE -> null
                 }
@@ -449,7 +443,7 @@ private fun TrackedAppZenCard(
                     text = metaText,
                     style = typo.label,
                     color = palette.textSecondary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -603,7 +597,11 @@ fun LimitEditorDialog(
             )
 
             Text(
-                text = stringResource(R.string.dialog_limit_hint),
+                text = if (state.mode == AppLimitMode.PAUSE_ON_EXPIRY) {
+                    stringResource(R.string.dialog_limit_hint_pause_expiry)
+                } else {
+                    stringResource(R.string.dialog_limit_hint)
+                },
                 style = typo.body,
                 color = palette.textSecondary
             )
@@ -703,7 +701,12 @@ private fun sampleHomeUiState(): MainUiState = MainUiState(
     destination = MainDestination.HOME,
     trackedApps = listOf(
         TrackedApp("com.instagram.android", dailyLimitMinutes = 30, usedMillisToday = 10 * 60_000L),
-        TrackedApp("com.google.android.youtube", dailyLimitMinutes = 30, usedMillisToday = 26 * 60_000L),
+        TrackedApp(
+            "com.google.android.youtube",
+            dailyLimitMinutes = 30,
+            usedMillisToday = 30 * 60_000L,
+            mode = AppLimitMode.PAUSE_ON_EXPIRY
+        ),
         TrackedApp("com.zhiliaoapp.musically", dailyLimitMinutes = 15, usedMillisToday = 15 * 60_000L),
         TrackedApp("com.reddit.frontpage", dailyLimitMinutes = 20, usedMillisToday = 5 * 60_000L, ignoredToday = true)
     ),
@@ -726,14 +729,12 @@ private fun HomeScreenLightPreview() {
     AppTheme(themeMode = ThemeMode.LIGHT) {
         HomeScreen(
             uiState = sampleHomeUiState(),
-            currentThemeMode = ThemeMode.LIGHT,
-            onSelectThemeMode = {},
             onAddAppClick = {},
             onEditAppClick = {},
             onChangeModeClick = {},
             onRemoveAppClick = {},
+            onOpenSettingsClick = {},
             onOpenPermissionsClick = {},
-            onOpenChangePinClick = {},
             onDismissStatusMessage = {}
         )
     }
@@ -745,14 +746,12 @@ private fun HomeScreenDarkPreview() {
     AppTheme(themeMode = ThemeMode.DARK) {
         HomeScreen(
             uiState = sampleHomeUiState(),
-            currentThemeMode = ThemeMode.DARK,
-            onSelectThemeMode = {},
             onAddAppClick = {},
             onEditAppClick = {},
             onChangeModeClick = {},
             onRemoveAppClick = {},
+            onOpenSettingsClick = {},
             onOpenPermissionsClick = {},
-            onOpenChangePinClick = {},
             onDismissStatusMessage = {}
         )
     }
@@ -770,14 +769,12 @@ private fun HomeScreenLargeFontPreview() {
     AppTheme(themeMode = ThemeMode.LIGHT) {
         HomeScreen(
             uiState = sampleHomeUiState(),
-            currentThemeMode = ThemeMode.LIGHT,
-            onSelectThemeMode = {},
             onAddAppClick = {},
             onEditAppClick = {},
             onChangeModeClick = {},
             onRemoveAppClick = {},
+            onOpenSettingsClick = {},
             onOpenPermissionsClick = {},
-            onOpenChangePinClick = {},
             onDismissStatusMessage = {}
         )
     }

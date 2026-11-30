@@ -49,6 +49,7 @@ import com.lograre.app.ui.main.ModeSelectorScreen
 import com.lograre.app.ui.main.PendingProtectedAction
 import com.lograre.app.ui.main.PermissionsGuideScreen
 import com.lograre.app.ui.main.PinConfirmationScreen
+import com.lograre.app.ui.main.SettingsScreen
 import com.lograre.app.ui.theme.AppTheme
 import com.lograre.app.ui.theme.ZenDimens
 import kotlinx.coroutines.Dispatchers
@@ -99,6 +100,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val themeMode by container.themePreferenceRepository.themeMode.collectAsState()
+            val pauseDurations by container.pausePreferenceRepository.durations.collectAsState()
             AppTheme(themeMode = themeMode) {
                 val uiState by controller.uiState.collectAsState()
                 val scope = rememberCoroutineScope()
@@ -115,6 +117,9 @@ class MainActivity : ComponentActivity() {
                     when {
                         uiState.pendingProtectedAction != null -> controller.cancelProtectedAction()
                         uiState.destination == MainDestination.MODE_SELECTOR -> controller.navigateBackFromModeSelector()
+                        uiState.destination == MainDestination.PERMISSIONS_GUIDE ||
+                            uiState.destination == MainDestination.CHANGE_PIN ->
+                            controller.navigateBackFromSettingsSubScreen()
                         else -> controller.navigateHome()
                     }
                 }
@@ -207,10 +212,6 @@ class MainActivity : ComponentActivity() {
                             MainDestination.HOME -> {
                                 HomeScreen(
                                     uiState = uiState,
-                                    currentThemeMode = themeMode,
-                                    onSelectThemeMode = { mode ->
-                                        container.themePreferenceRepository.setThemeMode(mode)
-                                    },
                                     onAddAppClick = {
                                         scope.launch {
                                             controller.openAppPicker()
@@ -228,12 +229,38 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     },
+                                    onOpenSettingsClick = {
+                                        refreshPermissionsStatus()
+                                        controller.openSettings()
+                                    },
                                     onOpenPermissionsClick = {
                                         refreshPermissionsStatus()
-                                        controller.openPermissionsGuide()
+                                        controller.openPermissionsGuide(fromSettings = false)
                                     },
-                                    onOpenChangePinClick = controller::openChangePin,
                                     onDismissStatusMessage = controller::clearStatusMessage
+                                )
+                            }
+
+                            MainDestination.SETTINGS -> {
+                                SettingsScreen(
+                                    currentThemeMode = themeMode,
+                                    pauseDurations = pauseDurations,
+                                    accessibilityEnabled = uiState.permissionsStatus.accessibilityEnabled,
+                                    isPinConfigured = uiState.isPinConfigured,
+                                    onSelectThemeMode = { mode ->
+                                        container.themePreferenceRepository.setThemeMode(mode)
+                                    },
+                                    onPauseOnExpirySecondsChanged = { seconds ->
+                                        container.pausePreferenceRepository.setPauseOnExpirySeconds(seconds)
+                                    },
+                                    onOpenPermissionsClick = {
+                                        refreshPermissionsStatus()
+                                        controller.openPermissionsGuide(fromSettings = true)
+                                    },
+                                    onOpenChangePinClick = {
+                                        controller.openChangePin(fromSettings = true)
+                                    },
+                                    onBackClick = controller::navigateHome
                                 )
                             }
 
@@ -266,7 +293,7 @@ class MainActivity : ComponentActivity() {
                             MainDestination.PERMISSIONS_GUIDE -> {
                                 PermissionsGuideScreen(
                                     status = uiState.permissionsStatus,
-                                    onBackClick = controller::navigateHome,
+                                    onBackClick = controller::navigateBackFromSettingsSubScreen,
                                     onOpenAccessibilitySettings = ::openAccessibilitySettings,
                                     onRequestNotificationsPermission = ::requestNotificationsOrOpenSettings,
                                     onRequestBatteryExemption = ::requestBatteryOptimizationExemption
@@ -277,7 +304,7 @@ class MainActivity : ComponentActivity() {
                                 ChangePinScreen(
                                     uiState = uiState,
                                     pinErrorTrigger = pinErrorTrigger,
-                                    onBackClick = controller::navigateHome,
+                                    onBackClick = controller::navigateBackFromSettingsSubScreen,
                                     onDigitClick = controller::onPinDigitPressed,
                                     onBackspaceClick = controller::onPinBackspacePressed,
                                     onClearClick = controller::onPinClearPressed,

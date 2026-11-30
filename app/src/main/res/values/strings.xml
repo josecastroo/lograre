@@ -38,6 +38,7 @@
     <string name="remove_app">Quitar de la lista</string>
     <string name="dialog_add_app_title">Añadir %1$s</string>
     <string name="dialog_limit_hint">Elige el límite diario. Con 0 se pedirá el PIN desde el primer intento.</string>
+    <string name="dialog_limit_hint_pause_expiry">Elige el límite diario. Con 0 aparecerá la pausa desde el primer intento.</string>
     <string name="dialog_limit_current">Actual: %1$s</string>
     <string name="dialog_limit_label">Minutos diarios</string>
     <string name="limit_preset_15">15 min</string>

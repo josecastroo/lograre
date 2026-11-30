@@ -23,6 +23,7 @@ enum class MainDestination {
     HOME,
     APP_PICKER,
     MODE_SELECTOR,
+    SETTINGS,
     PERMISSIONS_GUIDE,
     CHANGE_PIN
 }
@@ -146,8 +147,11 @@ data class MainUiState(
         }
 
     companion object {
-        // Step 1 exposes only PIN mode; Steps 2 and 3 enable pause modes here.
-        val DEFAULT_ENABLED_MODES: List<AppLimitMode> = listOf(AppLimitMode.PIN)
+        // Step 2 enables Pause on Expiry alongside PIN; Step 3 adds Pause on Open.
+        val DEFAULT_ENABLED_MODES: List<AppLimitMode> = listOf(
+            AppLimitMode.PAUSE_ON_EXPIRY,
+            AppLimitMode.PIN
+        )
     }
 }
 
@@ -167,6 +171,8 @@ class MainScreenController(
         )
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    private var returnToSettingsAfterSubScreen: Boolean = false
 
     fun updateTrackedApps(apps: List<TrackedApp>) {
         _uiState.update { state ->
@@ -217,12 +223,19 @@ class MainScreenController(
         }
     }
 
-    fun openPermissionsGuide() {
+    fun openSettings() {
+        returnToSettingsAfterSubScreen = false
+        _uiState.update { it.copy(destination = MainDestination.SETTINGS) }
+    }
+
+    fun openPermissionsGuide(fromSettings: Boolean = false) {
+        returnToSettingsAfterSubScreen = fromSettings
         _uiState.update { it.copy(destination = MainDestination.PERMISSIONS_GUIDE) }
     }
 
-    fun openChangePin() {
+    fun openChangePin(fromSettings: Boolean = false) {
         if (!pinRepository.isPinConfigured()) return
+        returnToSettingsAfterSubScreen = fromSettings
         _uiState.update {
             it.copy(
                 destination = MainDestination.CHANGE_PIN,
@@ -235,7 +248,25 @@ class MainScreenController(
         }
     }
 
+    fun navigateBackFromSettingsSubScreen() {
+        if (returnToSettingsAfterSubScreen) {
+            returnToSettingsAfterSubScreen = false
+            _uiState.update {
+                it.copy(
+                    destination = MainDestination.SETTINGS,
+                    pinInput = "",
+                    pinError = null,
+                    changePinCurrentVerified = "",
+                    changePinNewEntry = ""
+                )
+            }
+        } else {
+            navigateHome()
+        }
+    }
+
     fun navigateHome() {
+        returnToSettingsAfterSubScreen = false
         _uiState.update {
             it.copy(
                 destination = MainDestination.HOME,
