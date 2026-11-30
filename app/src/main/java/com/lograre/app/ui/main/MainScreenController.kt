@@ -3,6 +3,7 @@ package com.lograre.app.ui.main
 import com.lograre.app.data.apps.InstalledAppInfo
 import com.lograre.app.data.apps.InstalledAppsProvider
 import com.lograre.app.data.repository.AppLimitRepository
+import com.lograre.app.data.repository.OpenAttemptRepository
 import com.lograre.app.data.security.PinOperationResult
 import com.lograre.app.data.security.PinRepository
 import com.lograre.app.data.security.PinValidationResult
@@ -115,6 +116,7 @@ data class MainUiState(
     val isPinConfigured: Boolean = false,
     val availableModes: List<AppLimitMode> = DEFAULT_ENABLED_MODES,
     val trackedApps: List<TrackedApp> = emptyList(),
+    val openAttempts24hByPackage: Map<String, Int> = emptyMap(),
     val installedApps: List<InstalledAppInfo> = emptyList(),
     val appLabelsByPackage: Map<String, String> = emptyMap(),
     val appSearchQuery: String = "",
@@ -147,8 +149,8 @@ data class MainUiState(
         }
 
     companion object {
-        // Step 2 enables Pause on Expiry alongside PIN; Step 3 adds Pause on Open.
         val DEFAULT_ENABLED_MODES: List<AppLimitMode> = listOf(
+            AppLimitMode.PAUSE_ON_OPEN,
             AppLimitMode.PAUSE_ON_EXPIRY,
             AppLimitMode.PIN
         )
@@ -160,6 +162,7 @@ class MainScreenController(
     private val appLimitRepository: AppLimitRepository,
     private val dailyResetCoordinator: DailyResetCoordinator,
     private val installedAppsProvider: InstalledAppsProvider,
+    private val openAttemptRepository: OpenAttemptRepository? = null,
     private val labelResolver: (String) -> String = { it },
     private val enabledModes: List<AppLimitMode> = MainUiState.DEFAULT_ENABLED_MODES
 ) {
@@ -187,6 +190,10 @@ class MainScreenController(
                 appLabelsByPackage = updatedLabels
             )
         }
+    }
+
+    fun updateOpenAttempts24h(countsByPackage: Map<String, Int>) {
+        _uiState.update { it.copy(openAttempts24hByPackage = countsByPackage) }
     }
 
     fun updatePermissionsStatus(status: AppPermissionsStatus) {
@@ -701,6 +708,7 @@ class MainScreenController(
         val label = _uiState.value.appLabelsByPackage[app.packageName] ?: labelResolver(app.packageName)
         if (!AuthorizationPolicy.requiresPinToRemoveApp(app) || !pinRepository.isPinConfigured()) {
             appLimitRepository.removeApp(app.packageName)
+            openAttemptRepository?.clearForPackage(app.packageName)
             _uiState.update {
                 it.copy(statusMessage = "$label eliminada de la lista")
             }
@@ -746,6 +754,7 @@ class MainScreenController(
                 _uiState.update { it.copy(isProcessing = true, pinError = null) }
                 try {
                     appLimitRepository.removeApp(action.packageName)
+                    openAttemptRepository?.clearForPackage(action.packageName)
                     _uiState.update {
                         it.copy(
                             destination = MainDestination.HOME,

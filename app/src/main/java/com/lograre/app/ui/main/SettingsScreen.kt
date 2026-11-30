@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -52,6 +53,7 @@ fun SettingsScreen(
     accessibilityEnabled: Boolean,
     isPinConfigured: Boolean,
     onSelectThemeMode: (ThemeMode) -> Unit,
+    onPauseOnOpenSecondsChanged: (Int) -> Unit,
     onPauseOnExpirySecondsChanged: (Int) -> Unit,
     onOpenPermissionsClick: () -> Unit,
     onOpenChangePinClick: () -> Unit,
@@ -157,6 +159,25 @@ fun SettingsScreen(
                         style = typo.subtitle,
                         color = palette.text
                     )
+
+                    PauseDurationControl(
+                        title = stringResource(R.string.settings_pause_open_title),
+                        description = stringResource(R.string.settings_pause_open_desc),
+                        rangeHint = stringResource(R.string.settings_pause_open_range),
+                        currentSeconds = pauseDurations.pauseOnOpenSeconds,
+                        minSeconds = PauseDurations.MIN_PAUSE_ON_OPEN_SECONDS,
+                        maxSeconds = PauseDurations.MAX_PAUSE_ON_OPEN_SECONDS,
+                        stepSeconds = PAUSE_OPEN_STEP_SECONDS,
+                        presets = listOf(
+                            15 to R.string.pause_preset_15s,
+                            30 to R.string.pause_preset_30s,
+                            60 to R.string.pause_preset_1m,
+                            120 to R.string.pause_preset_2m
+                        ),
+                        onSecondsChanged = onPauseOnOpenSecondsChanged
+                    )
+
+                    HorizontalDivider(color = palette.border)
 
                     PauseDurationControl(
                         title = stringResource(R.string.settings_pause_expiry_title),
@@ -362,6 +383,7 @@ private fun SettingsActionRow(
     }
 }
 
+private const val PAUSE_OPEN_STEP_SECONDS = 15
 private const val PAUSE_EXPIRY_STEP_SECONDS = 30
 
 @Preview(name = "Ajustes — Claro", showBackground = true, widthDp = 380, heightDp = 760)
@@ -370,10 +392,11 @@ private fun SettingsScreenLightPreview() {
     AppTheme(themeMode = ThemeMode.LIGHT) {
         SettingsScreen(
             currentThemeMode = ThemeMode.SYSTEM,
-            pauseDurations = PauseDurations(pauseOnExpirySeconds = 60),
+            pauseDurations = PauseDurations(pauseOnExpirySeconds = 60, pauseOnOpenSeconds = 15),
             accessibilityEnabled = false,
             isPinConfigured = false,
             onSelectThemeMode = {},
+            onPauseOnOpenSecondsChanged = {},
             onPauseOnExpirySecondsChanged = {},
             onOpenPermissionsClick = {},
             onOpenChangePinClick = {},
@@ -388,10 +411,11 @@ private fun SettingsScreenDarkPreview() {
     AppTheme(themeMode = ThemeMode.DARK) {
         SettingsScreen(
             currentThemeMode = ThemeMode.DARK,
-            pauseDurations = PauseDurations(pauseOnExpirySeconds = 180),
+            pauseDurations = PauseDurations(pauseOnExpirySeconds = 180, pauseOnOpenSeconds = 30),
             accessibilityEnabled = true,
             isPinConfigured = true,
             onSelectThemeMode = {},
+            onPauseOnOpenSecondsChanged = {},
             onPauseOnExpirySecondsChanged = {},
             onOpenPermissionsClick = {},
             onOpenChangePinClick = {},

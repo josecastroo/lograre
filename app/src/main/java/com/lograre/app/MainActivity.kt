@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.lograre.app.data.apps.AppIconLoader
+import com.lograre.app.data.repository.OpenAttemptRepository
 import com.lograre.app.domain.model.AppLimitMode
 import com.lograre.app.service.AccessibilityServiceState
 import com.lograre.app.service.PermissionStatusChecker
@@ -81,12 +82,22 @@ class MainActivity : ComponentActivity() {
             appLimitRepository = container.appLimitRepository,
             dailyResetCoordinator = container.dailyResetCoordinator,
             installedAppsProvider = container.installedAppsProvider,
+            openAttemptRepository = container.openAttemptRepository,
             labelResolver = { pkg -> AppIconLoader.resolveAppLabel(this, pkg) }
         )
 
         lifecycleScope.launch {
             container.appLimitRepository.observeAllApps().collect { apps ->
                 controller.updateTrackedApps(apps)
+            }
+        }
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            container.openAttemptRepository.observeAllAttempts().collect { attempts ->
+                val nowTrustedUtc = container.trustedClock.now().utcMillis
+                controller.updateOpenAttempts24h(
+                    OpenAttemptRepository.countByPackageWithin24h(attempts, nowTrustedUtc)
+                )
             }
         }
 
@@ -250,6 +261,9 @@ class MainActivity : ComponentActivity() {
                                     onSelectThemeMode = { mode ->
                                         container.themePreferenceRepository.setThemeMode(mode)
                                     },
+                                    onPauseOnOpenSecondsChanged = { seconds ->
+                                        container.pausePreferenceRepository.setPauseOnOpenSeconds(seconds)
+                                    },
                                     onPauseOnExpirySecondsChanged = { seconds ->
                                         container.pausePreferenceRepository.setPauseOnExpirySeconds(seconds)
                                     },
@@ -359,6 +373,8 @@ class MainActivity : ComponentActivity() {
         val container = (application as LograreApplication).container
         lifecycleScope.launch(Dispatchers.IO) {
             container.dailyResetCoordinator.checkAndPerformDailyReset(attemptNtpSync = true)
+            val nowTrustedUtc = container.trustedClock.now().utcMillis
+            container.openAttemptRepository.purgeOlderThan24h(nowTrustedUtc)
         }
     }
 

@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
@@ -155,6 +156,7 @@ fun HomeScreen(
                         key = { _, app -> app.packageName }
                     ) { index, app ->
                         val label = uiState.appLabelsByPackage[app.packageName] ?: app.packageName
+                        val openAttempts24h = uiState.openAttempts24hByPackage[app.packageName] ?: 0
                         StaggeredItemContainer(
                             index = index,
                             animationsEnabled = animationsEnabled
@@ -162,6 +164,7 @@ fun HomeScreen(
                             TrackedAppZenCard(
                                 app = app,
                                 appLabel = label,
+                                openAttempts24h = openAttempts24h,
                                 onClick = { selectedAppForActions = app }
                             )
                         }
@@ -237,7 +240,11 @@ fun HomeScreen(
 @Composable
 private fun buildSummaryText(apps: List<TrackedApp>): String {
     if (apps.isEmpty()) return stringResource(R.string.home_summary_empty)
-    val availableCount = apps.count { !it.isBlocked }
+    val appsWithLimit = apps.filter { it.mode.hasDailyLimit }
+    if (appsWithLimit.isEmpty()) {
+        return pluralStringResource(R.plurals.home_summary_pause_open_only, apps.size, apps.size)
+    }
+    val availableCount = appsWithLimit.count { !it.isBlocked }
     return when {
         availableCount == 0 -> stringResource(R.string.home_summary_all_paused)
         availableCount == 1 -> stringResource(R.string.home_summary_available_one)
@@ -358,10 +365,67 @@ private fun EmptyTrackedAppsCard() {
 private fun TrackedAppZenCard(
     app: TrackedApp,
     appLabel: String,
+    openAttempts24h: Int = 0,
     onClick: () -> Unit
 ) {
     val palette = LocalZenPalette.current
     val typo = LocalZenTypography.current
+    val modeLabel = stringResource(modeTitleRes(app.mode))
+
+    if (app.mode == AppLimitMode.PAUSE_ON_OPEN) {
+        val attemptsText = pluralStringResource(
+            R.plurals.home_open_attempts_24h,
+            openAttempts24h,
+            openAttempts24h
+        )
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = ZenDimens.AppCardMinHeight),
+            onClick = onClick,
+            onClickLabel = stringResource(R.string.change_mode)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ZenDimens.Space16),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppIconBadge(
+                    packageName = app.packageName,
+                    appLabel = appLabel,
+                    size = ZenDimens.AppIconSize
+                )
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(ZenDimens.Space4)
+                ) {
+                    Text(
+                        text = appLabel,
+                        style = typo.subtitle,
+                        color = palette.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = attemptsText,
+                        style = typo.body,
+                        color = palette.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = modeLabel,
+                        style = typo.label,
+                        color = palette.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        return
+    }
 
     val extraMinutes = (app.extraMillisToday / TrackedApp.MILLIS_PER_MINUTE).toInt()
     val usedFormatted = DurationFormatter.formatMillis(app.usedMillisToday)
@@ -428,7 +492,6 @@ private fun TrackedAppZenCard(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                val modeLabel = stringResource(modeTitleRes(app.mode))
                 val statusLabel = when (app.status) {
                     AppLimitStatus.BLOCKED -> if (app.mode == AppLimitMode.PAUSE_ON_EXPIRY) {
                         stringResource(R.string.status_time_up)
@@ -707,9 +770,10 @@ private fun sampleHomeUiState(): MainUiState = MainUiState(
             usedMillisToday = 30 * 60_000L,
             mode = AppLimitMode.PAUSE_ON_EXPIRY
         ),
-        TrackedApp("com.zhiliaoapp.musically", dailyLimitMinutes = 15, usedMillisToday = 15 * 60_000L),
+        TrackedApp("com.zhiliaoapp.musically", dailyLimitMinutes = 0, mode = AppLimitMode.PAUSE_ON_OPEN),
         TrackedApp("com.reddit.frontpage", dailyLimitMinutes = 20, usedMillisToday = 5 * 60_000L, ignoredToday = true)
     ),
+    openAttempts24hByPackage = mapOf("com.zhiliaoapp.musically" to 3),
     appLabelsByPackage = mapOf(
         "com.instagram.android" to "Instagram",
         "com.google.android.youtube" to "YouTube",
